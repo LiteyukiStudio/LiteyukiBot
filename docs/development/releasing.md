@@ -41,11 +41,14 @@ offline install, and verification gates.
 
 ## Bundle Rules
 
-Build only the four project directories. Generate the canonical manifest and
-SBOM, sign `artifacts.manifest.json` with Sigstore, copy the bundle outside the
-checkout, and run `scripts.run_alpha_bundle_installs` with staged wheels and
-`--no-index`. Do not include old Broker, runtime, NoneBot, Satori, WebUI,
-Agent, LYF, native IPC, or example artifacts.
+Build only the four first-party project directories. Prepare runtime dependency
+wheels while network access is available, including wheels built from locked
+source distributions if needed. Generate the canonical manifest and SBOM, sign
+`artifacts.manifest.json` with Sigstore, copy the bundle outside the checkout,
+and run `scripts.run_alpha_bundle_installs`. The verifiers use fresh, isolated
+environments with no network, shared cache, index, or source builds.
+Do not include old Broker, runtime, NoneBot, Satori, WebUI, Agent, LYF, native
+IPC, or example artifacts.
 
 Both PyPI workflows retain `--reject-alpha` and exclude Alpha tag patterns at
 the trigger; no Alpha tag may publish to PyPI.

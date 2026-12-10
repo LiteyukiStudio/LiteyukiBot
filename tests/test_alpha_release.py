@@ -143,11 +143,13 @@ def test_bundle_verifier_requires_signature_and_canonical_manifest(tmp_path: Pat
         verify_bundle(bundle, signature_verifier=lambda _signature, _manifest, _tag: None)
 
 
-def test_bundle_install_commands_use_only_staged_target_wheels(tmp_path: Path) -> None:
+def test_bundle_install_commands_use_only_staged_wheels_without_network_or_cache(tmp_path: Path) -> None:
     bundle = _bundle(tmp_path)
     command = command_for(bundle, next(item for item in VERIFICATIONS if item.name == "cordis"), "uv")
 
-    assert command[:4] == ["uv", "run", "--no-project", "--python"]
+    assert command[:2] == ["uv", "run"]
+    assert {"--no-project", "--isolated", "--offline", "--no-cache", "--no-index", "--no-build"} <= set(command)
+    assert command[command.index("--find-links") + 1] == str(bundle)
     assert str(bundle / f"liteyukibot_v7_kernel-{ALPHA_VERSION}-py3-none-any.whl") in command
     assert str(bundle / f"liteyukibot_v7_cordis-{ALPHA_VERSION}-py3-none-any.whl") in command
     with pytest.raises(AlphaReleaseError, match="missing a wheel"):

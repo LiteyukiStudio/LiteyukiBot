@@ -100,9 +100,13 @@ def command_for(bundle: Path, verification: InstallVerification, uv: str) -> lis
         uv,
         "run",
         "--no-project",
+        "--isolated",
+        "--offline",
+        "--no-cache",
         "--python",
         "3.14",
         "--no-index",
+        "--no-build",
         "--find-links",
         str(bundle.resolve()),
     ]
