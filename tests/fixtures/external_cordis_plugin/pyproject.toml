@@ -1,0 +1,13 @@
+[project]
+name = "example-echo-plugin"
+version = "1.0.0"
+description = "External Cordis smoke-test plugin"
+requires-python = ">=3.14"
+dependencies = ["liteyukibot-v7>=7.0.0a15,<8"]
+
+[project.entry-points."liteyukibot.cordis_plugins"]
+"example.echo" = "example_echo_plugin:activate"
+
+[build-system]
+requires = ["uv_build>=0.11.16,<0.13"]
+build-backend = "uv_build"

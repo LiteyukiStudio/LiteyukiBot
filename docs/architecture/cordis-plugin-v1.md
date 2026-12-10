@@ -43,12 +43,19 @@ factory owns validation of its table and should fail activation before
 registering handlers or resources when the table is invalid.
 
 The CLI plugin index uses schema 2 metadata. A current bundle declares its
-PyPI distribution as `project_id` and its entry-point names in the selected
-Cordis facet's `load.entry_points` array. The CLI verifies the wheel bytes,
-installs it into the current Python interpreter with `uv pip`, and then checks
-that those entry points belong to the declared distribution. Bundle metadata
-and local activation state are managed by the host CLI only; adapter commands
-cannot install, enable, disable, remove, or configure plugins.
+Python distribution name as `project_id` and its entry-point names in the
+selected Cordis facet's `load.entry_points` array. The CLI checks the wheel's
+bytes and distribution identity before installing it into the current Python
+interpreter with `uv pip`. Dependency resolution is constrained to the
+installed versions of the four LiteyukiBot distributions. Declare compatible
+host versions rather than direct host URLs. A dependency conflict leaves the
+enabled plugins and bundle records unchanged. After installation, the CLI
+checks that the entry points belong to the declared distribution.
+
+Bundle metadata and local activation state are managed by the host CLI only.
+Adapter commands cannot install, enable, disable, remove, or configure plugins.
+Version constraints protect compatibility, not isolation from trusted Python
+plugin code.
 
 There is no separate Cordis host entry point, native delegation, manifest
 layer, scheduler, middleware, parallel fanout, runtime API or hot reload in
