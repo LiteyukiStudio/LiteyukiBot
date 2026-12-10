@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 import pytest
+import yaml
 from scripts.bundles import BUNDLE_TAG, BUNDLE_VERSION
 from scripts.check_release import (
     RELEASE_PROJECTS,
@@ -99,6 +100,14 @@ def test_release_identity_rejects_alpha_from_pypi_workflows() -> None:
             tag="v7.0.0a15",
             reject_alpha=True,
         )
+
+
+@pytest.mark.parametrize("filename", ["publish.yml", "publish-plugins.yaml"])
+def test_pypi_publication_requires_manual_dispatch(filename: str) -> None:
+    path = ROOT / ".github" / "workflows" / filename
+    workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+
+    assert set(workflow["on"]) == {"workflow_dispatch"}
 
 
 @pytest.mark.parametrize("tag", ["v6.9.0", "plugin-v0.1.0", ""])
