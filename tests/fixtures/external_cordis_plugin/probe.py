@@ -26,7 +26,9 @@ from liteyukibot.plugin_manager import PluginManager
 
 def verify_installation(state: str, host_version: str) -> None:
     module_file = liteyukibot.__file__
-    assert module_file is not None and Path(module_file).resolve().is_relative_to(sys.prefix)
+    # Windows can report the environment prefix as an 8.3 path alias.
+    prefix = Path(sys.prefix).resolve()
+    assert module_file is not None and Path(module_file).resolve().is_relative_to(prefix), (module_file, prefix)
     for name in ("liteyukibot-v7", "liteyukibot-v7-kernel", "liteyukibot-v7-cordis", "liteyukibot-v7-adapter-onebot"):
         assert metadata.version(name) == host_version
     try:
