@@ -1,0 +1,33 @@
+{
+  "bundles": [
+    {
+      "dependencies": [],
+      "display_name": "Example Echo",
+      "facets": [
+        {
+          "artifacts": [],
+          "capabilities": [],
+          "load": {
+            "entry_points": ["example.echo"]
+          },
+          "platform": {
+            "machines": [],
+            "pythons": ["3.14"],
+            "systems": []
+          },
+          "runtime_kind": "cordis",
+          "wheels": []
+        }
+      ],
+      "id": "example.echo",
+      "license": {"expression": "MIT"},
+      "project_id": "example-echo-plugin",
+      "publisher": {"id": "example", "name": "Example", "url": "https://example.invalid"},
+      "repository": "https://example.invalid/echo",
+      "status": "active",
+      "summary": "An independently packaged Cordis plugin for installation smoke tests.",
+      "version": "1.0.0"
+    }
+  ],
+  "schema": 2
+}
