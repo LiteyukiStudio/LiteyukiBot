@@ -133,6 +133,9 @@ def test_downloaded_bundle_verifies_without_an_installed_app(tmp_path: Path) -> 
     assert result.returncode == 0, result.stderr
     assert calls.is_file()
 
+    # Even with a corrupt wheel present, verify must fail on the signature
+    # before opening any downloaded package archive.
+    next(bundle.glob("*.whl")).write_bytes(b"tampered")
     fake_sigstore.write_text("raise SystemExit(1)\n", encoding="utf-8")
     result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=20)
     assert result.returncode != 0

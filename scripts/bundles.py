@@ -469,11 +469,15 @@ def _verify_signature(
         raise BundleError("Sigstore identity verification failed")
 
 
-def check_artifacts(bundle: Path, *, tag: str = BUNDLE_TAG) -> VerifiedBundle:
-    """Check a local bundle's integrity and inventory without authenticating its origin."""
-    bundle = bundle.resolve()
+def _require_expected_tag(tag: str) -> None:
     if tag != BUNDLE_TAG:
         raise BundleError(f"current release bundle tag must be {BUNDLE_TAG}")
+
+
+def check_artifacts(bundle: Path, *, tag: str = BUNDLE_TAG) -> VerifiedBundle:
+    """Check a local bundle's integrity and inventory without authenticating its origin."""
+    _require_expected_tag(tag)
+    bundle = bundle.resolve()
     if not bundle.is_dir():
         raise BundleError(f"bundle directory does not exist: {bundle}")
     manifest = read_canonical_json(bundle / BUNDLE_MANIFEST_NAME)
@@ -523,11 +527,11 @@ def verify_bundle(
     signature_verifier: SignatureVerifier | None = None,
 ) -> VerifiedBundle:
     """Require the exact tag's GitHub Sigstore identity as well as artifact integrity."""
+    _require_expected_tag(tag)
     bundle = bundle.resolve()
     signature = bundle / BUNDLE_SIGNATURE_NAME
     if not signature.is_file():
         raise BundleError("bundle is missing the Sigstore manifest bundle")
-    checked = check_artifacts(bundle, tag=tag)
     _verify_signature(
         signature,
         bundle / BUNDLE_MANIFEST_NAME,
@@ -535,7 +539,7 @@ def verify_bundle(
         command=sigstore_command,
         verifier=signature_verifier,
     )
-    return checked
+    return check_artifacts(bundle, tag=tag)
 
 
 def requirements_from_lock(verified: VerifiedBundle) -> tuple[str, ...]:
