@@ -75,6 +75,31 @@ signing. The workflow verifies the signature and the isolated wheel installs
 before creating the release. RCs are marked prerelease. PyPI publication is a
 separate workflow and is not part of this procedure.
 
+## Verify And Install A Downloaded Bundle
+
+Download all attached bundle assets into an empty directory outside the
+checkout. Do not include GitHub's automatically generated Source code
+archives. In a trusted checkout of the official LiteyukiBot repository,
+select the exact release tag. The verifier reads the expected version from
+that checkout rather than from the downloaded files or an installed package.
+Use Python 3.14 and a separately installed, trusted `sigstore` CLI on `PATH`.
+No LiteyukiBot installation or `uv sync` is needed to verify the bundle.
+
+```bash
+tag=v7.0.0  # Use the tag of the downloaded release.
+bundle=/absolute/path/to/downloaded-assets
+git switch --detach "refs/tags/$tag" &&
+  python3.14 -E -S scripts/alpha_release.py verify --bundle "$bundle" --tag "$tag"
+```
+
+Only after verification succeeds, install from that same verified directory on
+a platform supported by the release's bundled wheels:
+
+```bash
+uv tool install --offline --no-cache --no-index --no-build --python 3.14 \
+  --find-links "$bundle" "$bundle/liteyukibot_v7-${tag#v}-py3-none-any.whl"
+```
+
 ## Bundle Rules
 
 Build only the four first-party project directories. Prepare runtime dependency

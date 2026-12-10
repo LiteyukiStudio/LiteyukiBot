@@ -7,27 +7,19 @@ import json
 import shlex
 import subprocess
 import tarfile
+import tomllib
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from email import policy
 from email.parser import BytesParser
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import cast
-
-from liteyukibot.exceptions import LiteyukiError
 
 BUNDLE_MANIFEST_NAME = "artifacts.manifest.json"
 BUNDLE_LOCK_NAME = "dependencies.lock.json"
 BUNDLE_SBOM_NAME = "sbom.cdx.json"
 BUNDLE_SIGNATURE_NAME = "artifacts.manifest.sigstore.json"
-_KERNEL_DISTRIBUTION = "liteyukibot-v7"
-try:
-    BUNDLE_VERSION = version(_KERNEL_DISTRIBUTION)
-except PackageNotFoundError:
-    BUNDLE_VERSION = "0+unknown"
-BUNDLE_TAG = f"v{BUNDLE_VERSION}"
 BUNDLE_BASELINE: Mapping[str, int] = {
     "configuration": 7,
 }
@@ -37,8 +29,27 @@ BUNDLE_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 SignatureVerifier = Callable[[Path, Path, str], None]
 
 
-class BundleError(LiteyukiError):
+class BundleError(RuntimeError):
     """Raised when a release bundle is not safe to stage offline."""
+
+
+def _checkout_version() -> str:
+    project_file = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    try:
+        with project_file.open("rb") as source:
+            project = tomllib.load(source).get("project")
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise BundleError("cannot read release identity from the trusted source checkout") from error
+    if not isinstance(project, dict) or project.get("name") != "liteyukibot-v7":
+        raise BundleError("trusted source checkout does not declare the LiteyukiBot project")
+    version = project.get("version")
+    if not isinstance(version, str) or not version:
+        raise BundleError("trusted source checkout does not declare a release version")
+    return version
+
+
+BUNDLE_VERSION = _checkout_version()
+BUNDLE_TAG = f"v{BUNDLE_VERSION}"
 
 
 @dataclass(frozen=True, slots=True)

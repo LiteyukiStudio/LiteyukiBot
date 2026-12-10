@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import shlex
 import subprocess
 import sys
 import tarfile
@@ -85,6 +86,57 @@ def test_alpha_release_script_supports_direct_execution() -> None:
     )
 
     assert result.returncode == 0, result.stderr
+
+
+def test_downloaded_bundle_verifies_without_an_installed_app(tmp_path: Path) -> None:
+    bundle = _bundle(tmp_path).resolve()
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "liteyukibot-v7"\nversion = "7.99.0"\n', encoding="utf-8"
+    )
+    calls = tmp_path / "sigstore-called"
+    fake_sigstore = tmp_path / "fake sigstore.py"
+    arguments = [
+        "verify",
+        "identity",
+        "--bundle",
+        str(bundle / SIGNATURE_NAME),
+        "--cert-identity",
+        f"https://github.com/LiteyukiStudio/LiteyukiBot/.github/workflows/alpha-release.yaml@refs/tags/{ALPHA_TAG}",
+        "--cert-oidc-issuer",
+        "https://token.actions.githubusercontent.com",
+        str(bundle / MANIFEST_NAME),
+    ]
+    fake_sigstore.write_text(
+        "import importlib.util\n"
+        "import sys\n"
+        "from pathlib import Path\n"
+        "assert importlib.util.find_spec('liteyukibot') is None\n"
+        f"assert sys.argv[1:] == {arguments!r}\n"
+        f"Path({str(calls)!r}).touch()\n",
+        encoding="utf-8",
+    )
+    command = [
+        sys.executable,
+        "-E",
+        "-S",
+        str(ROOT / "scripts" / "alpha_release.py"),
+        "verify",
+        "--bundle",
+        str(bundle),
+        "--tag",
+        ALPHA_TAG,
+        "--sigstore-command",
+        shlex.join([sys.executable, "-E", "-S", str(fake_sigstore)]),
+    ]
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=20)
+
+    assert result.returncode == 0, result.stderr
+    assert calls.is_file()
+
+    fake_sigstore.write_text("raise SystemExit(1)\n", encoding="utf-8")
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, timeout=20)
+    assert result.returncode != 0
+    assert "Sigstore identity verification failed" in result.stderr
 
 
 def test_bundle_manifest_is_canonical_and_verifies_four_artifacts(tmp_path: Path) -> None:
