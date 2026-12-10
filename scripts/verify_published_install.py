@@ -3,13 +3,22 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import importlib
 import importlib.metadata
 import importlib.util
 import json
+import os
+import tempfile
 from pathlib import Path
 
+from websockets.asyncio.server import ServerConnection, serve
+
+from liteyukibot import LiteyukiApp
+from liteyukibot.config import ConfigWorkspace, load_settings
+
 SOURCE_ROOT = Path(__file__).resolve().parents[1]
+_SMOKE_TIMEOUT = 15.0
 
 
 def _module_version(module_name: str) -> str:
@@ -67,6 +76,114 @@ def _verify_cli_first_surface(distribution_name: str) -> None:
             raise RuntimeError(f"root installation unexpectedly provides {module_name}")
 
 
+async def _verify_onebot_round_trip(workspace: Path) -> None:
+    """Run the installed app against a disposable OneBot WebSocket peer."""
+    bot_id = 1001
+    group_id = 2002
+    token = "loopback-smoke"
+    group_event = {
+        "post_type": "message",
+        "message_type": "group",
+        "sub_type": "normal",
+        "self_id": bot_id,
+        "user_id": 3003,
+        "group_id": group_id,
+        "time": 1_700_000_000,
+        "message": "/help",
+    }
+    exchanged: asyncio.Queue[Exception | int] = asyncio.Queue()
+    disconnected = asyncio.Event()
+    connections = 0
+
+    async def gateway(connection: ServerConnection) -> None:
+        nonlocal connections
+        connections += 1
+        message_id = connections
+        try:
+            if message_id > 2:
+                raise RuntimeError("OneBot loopback unexpectedly connected more than twice")
+            request = connection.request
+            if (
+                request is None
+                or request.headers.get("Authorization") != f"Bearer {token}"
+                or request.headers.get("X-Self-ID") != str(bot_id)
+            ):
+                raise RuntimeError("OneBot loopback did not connect using the configured account")
+            await connection.send(json.dumps({**group_event, "message_id": message_id}))
+            payload = json.loads(await connection.recv())
+            params = payload.get("params") if isinstance(payload, dict) else None
+            if (
+                not isinstance(params, dict)
+                or payload.get("action") != "send_group_msg"
+                or params.get("group_id") != group_id
+                or not isinstance(payload.get("echo"), str)
+            ):
+                raise RuntimeError("OneBot loopback did not send a correlated reply to the source group")
+            message = params.get("message")
+            if not isinstance(message, list) or not any(
+                isinstance(segment, dict)
+                and segment.get("type") == "text"
+                and isinstance(data := segment.get("data"), dict)
+                and isinstance(text := data.get("text"), str)
+                and "/help" in text
+                for segment in message
+            ):
+                raise RuntimeError("OneBot loopback reply did not include the built-in help command")
+            acknowledgement = {
+                "status": "ok",
+                "retcode": 0,
+                "data": {"message_id": message_id + 10},
+                "echo": payload["echo"],
+            }
+            await connection.send(json.dumps(acknowledgement))
+            if message_id == 1:
+                await connection.close(code=1001, reason="simulated gateway restart")
+        except Exception as error:
+            exchanged.put_nowait(error)
+        else:
+            exchanged.put_nowait(message_id)
+        if message_id == 2:
+            await connection.wait_closed()
+            disconnected.set()
+
+    async with serve(gateway, "127.0.0.1", 0, close_timeout=2) as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        account = {
+            "implementation": "snowluma",
+            "self_id": str(bot_id),
+            "ws_url": f"ws://127.0.0.1:{port}/",
+            "access_token": token,
+        }
+        config = ConfigWorkspace(workspace).initialize(
+            logging_console=False,
+            onebot={"v11": {"accounts": {"loopback": account}}},
+        )
+        app = LiteyukiApp(load_settings(config, environ={}), resource_workspace=workspace)
+        try:
+            async with asyncio.timeout(_SMOKE_TIMEOUT):
+                await app.start()
+                for expected in (1, 2):
+                    exchange = await exchanged.get()
+                    if isinstance(exchange, Exception):
+                        raise exchange
+                    if exchange != expected:
+                        raise RuntimeError("OneBot loopback replies arrived out of connection order")
+                # Wait for the event to consume the wire acknowledgement before closing the connection.
+                while app.events.outstanding:  # noqa: ASYNC110 - the installed EventBus exposes an idle count
+                    await asyncio.sleep(0.01)
+                if disconnected.is_set():
+                    raise RuntimeError("recovered OneBot connection closed before application shutdown")
+        except TimeoutError as error:
+            raise RuntimeError("installed OneBot app did not reply before and after reconnecting in time") from error
+        finally:
+            async with asyncio.timeout(_SMOKE_TIMEOUT):
+                await app.stop()
+        async with asyncio.timeout(_SMOKE_TIMEOUT):
+            await disconnected.wait()
+        if connections != 2 or app.status()["state"] != "stopped" or not app.events.closed:
+            raise RuntimeError("OneBot loopback application did not stop cleanly")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--distribution", default="liteyukibot-v7")
@@ -95,12 +212,15 @@ def main() -> int:
     _verify_cli_first_surface(args.distribution)
     if args.expect_no_legacy_runtime:
         _verify_removed_runtime_surface(args.distribution)
-    mismatches = {
-        name: version for name, version in observed.items() if version != expected_version
-    }
+    mismatches = {name: version for name, version in observed.items() if version != expected_version}
     if mismatches:
         rendered = ", ".join(f"{name}={version}" for name, version in mismatches.items())
         raise RuntimeError(f"expected {expected_version}; observed {rendered}")
+    if args.expect_adapter_onebot:
+        # Do not send the smoke handshake through a system or environment proxy.
+        os.environ["no_proxy"] = "127.0.0.1"
+        with tempfile.TemporaryDirectory(prefix="liteyuki-onebot-wheel-") as directory:
+            asyncio.run(_verify_onebot_round_trip(Path(directory)))
 
     print(json.dumps({"expected": expected_version, "observed": observed}, sort_keys=True))
     return 0
