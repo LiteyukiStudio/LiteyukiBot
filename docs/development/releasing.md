@@ -111,10 +111,10 @@ environments with no network, shared cache, index, or source builds.
 Do not include old Broker, runtime, NoneBot, Satori, WebUI, Agent, LYF, native
 IPC, or example artifacts.
 
-Both PyPI workflows retain `--reject-alpha` and exclude Alpha tag patterns at
-the trigger; no Alpha tag may publish to PyPI.
-Any future stable publication needs matching trusted-publisher configuration,
-an exact registry identity, and explicit release review.
+Both PyPI workflows are manual-only and retain `--reject-alpha`. A GitHub tag
+does not publish to PyPI. Any future PyPI publication needs matching
+trusted-publisher configuration, an exact registry identity, and explicit
+release review.
 
 ## SnowLuma Provenance
 
