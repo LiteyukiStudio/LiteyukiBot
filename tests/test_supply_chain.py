@@ -3,6 +3,9 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 _ACTION = re.compile(r"^\s*(?:- )?uses:\s+[^@\s]+@[0-9a-f]{40}(?:\s+#\s+v[^\s]+)?\s*$", re.MULTILINE)
 
@@ -20,13 +23,13 @@ def test_python_workspace_lockfile_is_present() -> None:
     assert (ROOT / "uv.lock").is_file()
 
 
-def test_pypi_workflows_exclude_alpha_tags() -> None:
-    root_publish = (ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
-    plugin_publish = (ROOT / ".github" / "workflows" / "publish-plugins.yaml").read_text(encoding="utf-8")
+@pytest.mark.parametrize("filename", ["publish.yml", "publish-plugins.yaml"])
+def test_pypi_workflows_require_manual_dispatch_and_reject_alpha(filename: str) -> None:
+    text = (ROOT / ".github" / "workflows" / filename).read_text(encoding="utf-8")
+    workflow = yaml.load(text, Loader=yaml.BaseLoader)
 
-    assert '"!v7.*a*"' in root_publish
-    for prefix in ("kernel", "cordis", "adapter-onebot"):
-        assert f'"!{prefix}-v7.*a*"' in plugin_publish
+    assert set(workflow["on"]) == {"workflow_dispatch"}
+    assert "--reject-alpha" in text
 
 
 def test_docker_lifecycle_smoke_checks_exit_and_oom_state() -> None:

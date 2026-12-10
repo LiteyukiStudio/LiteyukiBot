@@ -1,19 +1,17 @@
-"""Built-in help and status commands implemented directly on Cordis."""
+"""Built-in help and status commands."""
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from typing import cast
 
-from liteyukibot_cordis import Scope
-from liteyukibot_kernel import KERNEL_STATUS_SERVICE
 from liteyukibot_kernel.events import HandlerResult
 from liteyukibot_kernel.status import KernelStatusProvider
 
-from liteyukibot.i18n import I18N_SERVICE
+from liteyukibot.i18n import Translator
+from liteyukibot.logging import Logger
 
 from .commands import (
-    COMMAND_SERVICE,
     ArgumentSpec,
     CommandBinding,
     CommandInvocation,
@@ -22,10 +20,10 @@ from .commands import (
     CommandService,
     CommandSpec,
 )
-from .common import LOGGER_PROVIDER, NullLogger, NullTranslator, optional_use
+from .common import NullLogger
 from .essentials_render import Language, messages, render_help, render_parse_error, render_status
 from .permissions import Principal
-from .profile import PROFILE_SERVICE
+from .profile import ProfileService
 
 _PUBLIC_PERMISSION = "public"
 _STATUS_READ_CAPABILITY = "liteyukibot.status.read"
@@ -41,18 +39,22 @@ def _language(config: Mapping[str, object]) -> Language:
     return cast(Language, value)
 
 
-async def activate(scope: Scope) -> None:
-    """Register help/status commands owned by this feature scope."""
-    command_service = cast(CommandService, await scope.use(COMMAND_SERVICE))
-    status_provider = cast(KernelStatusProvider, await scope.use(KERNEL_STATUS_SERVICE))
-    profile_service = await optional_use(scope, PROFILE_SERVICE, None)
-    translator = await optional_use(scope, I18N_SERVICE, NullTranslator())
-    logger = await optional_use(scope, LOGGER_PROVIDER, NullLogger())
-    language = _language(scope.config)
+def register_commands(
+    command_service: CommandService,
+    *,
+    owner: str,
+    config: Mapping[str, object],
+    status_provider: KernelStatusProvider,
+    profile_service: ProfileService,
+    translator: Translator,
+    logger: Logger | NullLogger,
+) -> None:
+    """Register help and status against explicitly supplied application services."""
+    language = _language(config)
     text = messages(language, translator)
 
     async def event_language(invocation: CommandInvocation) -> Language:
-        if profile_service is None or invocation.event.actor is None:
+        if invocation.event.actor is None:
             return language
         try:
             profile = await profile_service.get(
@@ -114,17 +116,13 @@ async def activate(scope: Scope) -> None:
             status_command,
         ),
     )
-    command_service.register_many(bindings, owner=scope.plugin_id)
-    async def unregister() -> None:
-        command_service.unregister_owner(scope.plugin_id)
-
-    scope.own(unregister)
+    command_service.register_many(bindings, owner=owner)
 
 
 __all__ = [
     "Language",
-    "activate",
     "messages",
+    "register_commands",
     "render_help",
     "render_parse_error",
     "render_status",

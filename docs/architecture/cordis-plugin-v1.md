@@ -24,7 +24,13 @@ The manager activates the built-in feature chain in this order:
 5. essentials
 
 These features are part of the root distribution and are not independently
-published or optional.
+published or optional. The application catalog passes the command service,
+profile service, status provider, translator, and logger directly to the
+registration for `/help` and `/status`. The catalog also supplies the resource
+service, database path, and translator to the profile registration. Registering
+that resource still generates `/profile`, `/profile set`, and `/profile delete`
+through the resource service. Cordis owns both registrations' lifetimes and
+exposes built-in services to downstream plugin scopes.
 
 ## Third-Party Discovery
 

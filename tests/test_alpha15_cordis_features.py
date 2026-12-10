@@ -25,12 +25,20 @@ from liteyukibot_kernel.services import ServiceRegistry
 from liteyukibot_kernel.status import KernelStatusSnapshot
 
 from liteyukibot.features.catalog import activate_builtin_features, feature_order
-from liteyukibot.features.commands import ArgumentSpec, CommandSchema, OptionSpec, integer_value, parse_command
+from liteyukibot.features.commands import (
+    COMMAND_SERVICE,
+    ArgumentSpec,
+    CommandSchema,
+    CommandService,
+    OptionSpec,
+    integer_value,
+    parse_command,
+)
 from liteyukibot.features.commands_models import CommandInvocation, CommandSpec
 from liteyukibot.features.commands_service import create_command_service
 from liteyukibot.features.common import SERVICE_REGISTRY, NullTranslator, publish_service
 from liteyukibot.features.permissions import PERMISSION_SERVICE, create_permission_service
-from liteyukibot.features.profile import PROFILE_DATABASE, PROFILE_SERVICE
+from liteyukibot.features.profile import PROFILE_SERVICE
 from liteyukibot.features.resources import RESOURCE_SERVICE
 from liteyukibot.features.resources_models import ResourceField, ResourceSpec
 from liteyukibot.features.resources_service import ResourceError, _error_text, create_resource_service
@@ -260,11 +268,10 @@ async def test_builtin_features_activate_in_dependency_order(tmp_path: Path) -> 
     manager = CordisManager(bus, actions)
     registry = ServiceRegistry()
     manager.scope.provide(KERNEL_STATUS_SERVICE, lambda: _Status())
-    manager.scope.provide(PROFILE_DATABASE, lambda: tmp_path / "profile.sqlite3")
-    manager.scope.provide("liteyukibot.i18n", lambda: NullTranslator())
 
     scopes = await activate_builtin_features(
         manager,
+        profile_database=tmp_path / "profile.sqlite3",
         configs={"liteyukibot.essentials": {"language": "en"}},
         providers={"liteyukibot.logger": _Logger(), SERVICE_REGISTRY: registry},
     )
@@ -274,10 +281,20 @@ async def test_builtin_features_activate_in_dependency_order(tmp_path: Path) -> 
     assert await scopes[2].use(RESOURCE_SERVICE) is not None
     assert await scopes[3].use(PROFILE_SERVICE) is not None
     assert registry.provider_for(PERMISSION_SERVICE) == "liteyukibot.permissions"
+
+    plugin_scope = await manager.activate("example.plugin", lambda _: None, parent=scopes[-1])
+    commands = cast(CommandService, await plugin_scope.use(COMMAND_SERVICE))
+    assert commands is await scopes[1].use(COMMAND_SERVICE)
+    assert await plugin_scope.use(PROFILE_SERVICE) is await scopes[3].use(PROFILE_SERVICE)
+    assert commands.resolve(_event(), ("help",)) is not None
+    assert commands.resolve(_event(), ("profile", "set")) is not None
     await manager.start()
     await bus.publish(_event())
     assert actions.calls
     await manager.aclose()
+    await bus.aclose()
+    assert commands.resolve(_event(), ("help",)) is None
+    assert commands.resolve(_event(), ("profile", "set")) is None
     assert registry.snapshot() == ()
 
 
