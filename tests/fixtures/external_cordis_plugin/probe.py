@@ -20,12 +20,15 @@ from liteyukibot_kernel import (
 
 import liteyukibot
 from liteyukibot import LiteyukiApp
-from liteyukibot.config import ConfigWorkspace, load_settings
+from liteyukibot.config import AppSettings, ConfigWorkspace, load_settings
+from liteyukibot.plugin_manager import PluginManager
 
 
-def verify_installation(state: str) -> None:
+def verify_installation(state: str, host_version: str) -> None:
     module_file = liteyukibot.__file__
     assert module_file is not None and Path(module_file).resolve().is_relative_to(sys.prefix)
+    for name in ("liteyukibot-v7", "liteyukibot-v7-kernel", "liteyukibot-v7-cordis", "liteyukibot-v7-adapter-onebot"):
+        assert metadata.version(name) == host_version
     try:
         installed = metadata.version("example-echo-plugin")
     except metadata.PackageNotFoundError:
@@ -33,11 +36,7 @@ def verify_installation(state: str) -> None:
     assert installed == (None if state == "absent" else "1.0.0")
 
 
-async def probe(workspace: Path, *, state: str) -> None:
-    settings = load_settings(ConfigWorkspace(workspace).path, environ={})
-    enabled = state == "enabled"
-    assert settings.cordis.enabled == (("example.echo",) if enabled else ())
-
+async def probe(workspace: Path, settings: AppSettings, *, enabled: bool) -> None:
     event = EventEnvelope(
         runtime_id="fixture-instance",
         adapter="fixture",
@@ -66,10 +65,22 @@ async def probe(workspace: Path, *, state: str) -> None:
         await app.stop()
 
 
+def workspace_settings(workspace: Path, state: str) -> AppSettings:
+    config = ConfigWorkspace(workspace)
+    settings = load_settings(config.path, environ={})
+    enabled = state == "enabled"
+    assert settings.cordis.enabled == (("example.echo",) if enabled else ())
+    records = [(record.id, record.enabled) for record in PluginManager(config).installed()]
+    assert records == ([] if state == "absent" else [("example.echo", enabled)])
+    return settings
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("workspace", type=Path)
     parser.add_argument("state", choices=("absent", "disabled", "enabled"))
+    parser.add_argument("host_version")
     args = parser.parse_args()
-    verify_installation(args.state)
-    asyncio.run(probe(args.workspace, state=args.state))
+    verify_installation(args.state, args.host_version)
+    settings = workspace_settings(args.workspace, args.state)
+    asyncio.run(probe(args.workspace, settings, enabled=args.state == "enabled"))

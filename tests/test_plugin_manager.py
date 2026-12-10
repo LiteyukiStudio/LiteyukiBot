@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import subprocess
 import tomllib
+from importlib import metadata
 from pathlib import Path
 from typing import Any
+from zipfile import ZipFile
 
 import pytest
 from tomli_w import dumps as dump_toml
@@ -14,13 +17,13 @@ from liteyukibot.config import ConfigWorkspace, load_settings
 from liteyukibot.plugin_manager import InstalledPlugin, PluginManager, PluginManagerError
 
 
-def _index(path: Path, artifact: Path, *, bundle_id: str = "example.echo") -> None:
+def _index(path: Path, artifact: Path, *, project_id: str = "example-echo-plugin") -> None:
     raw_artifact = artifact.read_bytes()
     document: dict[str, Any] = {
         "schema": 2,
         "bundles": [
             {
-                "id": bundle_id,
+                "id": "example.echo",
                 "version": "1.0.0",
                 "display_name": "Example Echo",
                 "summary": "A local Cordis fixture.",
@@ -29,7 +32,7 @@ def _index(path: Path, artifact: Path, *, bundle_id: str = "example.echo") -> No
                 "repository": "https://example.invalid/source",
                 "status": "active",
                 "dependencies": [],
-                "project_id": "example-echo-plugin",
+                "project_id": project_id,
                 "facets": [
                     {
                         "runtime_kind": "cordis",
@@ -52,9 +55,17 @@ def _index(path: Path, artifact: Path, *, bundle_id: str = "example.echo") -> No
     path.write_text(json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
 
 
+def _wheel(path: Path, name: str = "example-echo-plugin", version: str = "1.0.0", requirement: str = "") -> None:
+    headers = f"Metadata-Version: 2.4\nName: {name}\nVersion: {version}\n"
+    if requirement:
+        headers += f"Requires-Dist: {requirement}\n"
+    with ZipFile(path, "w") as wheel:
+        wheel.writestr(f"{name.replace('-', '_')}-{version}.dist-info/METADATA", headers + "\n")
+
+
 def _manager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PluginManager:
     artifact = tmp_path / "example_echo_plugin-1.0.0-py3-none-any.whl"
-    artifact.write_bytes(b"fixture wheel")
+    _wheel(artifact)
     index = tmp_path / "index.json"
     _index(index, artifact)
     workspace = ConfigWorkspace(tmp_path / "workspace")
@@ -82,6 +93,70 @@ def test_install_stages_verified_wheel_and_activates_entry_point(
     assert settings.cordis.enabled == ("example.echo",)
     assert manager.installed()[0].enabled is True
     assert manager.workspace.management_directory.joinpath("plugins.json").is_file()
+
+
+@pytest.mark.parametrize(
+    ("name", "version", "requirement", "error"),
+    (
+        ("liteyukibot-v7-kernel", "1.0.0", "", "does not match"),
+        ("example-echo-plugin", "2.0.0", "", "does not match"),
+        (
+            "example-echo-plugin",
+            "1.0.0",
+            "LiteyukiBot_V7.Kernel [feature] @ https://example.invalid/kernel.whl",
+            "must depend on host package 'liteyukibot-v7-kernel' by version, not URL",
+        ),
+    ),
+)
+def test_incompatible_wheel_metadata_is_rejected_before_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, version: str, requirement: str, error: str
+) -> None:
+    manager = _manager(tmp_path, monkeypatch)
+    artifact = tmp_path / "example_echo_plugin-1.0.0-py3-none-any.whl"
+    _wheel(artifact, name, version, requirement)
+    _index(Path(manager.index_url), artifact)
+    before = manager.workspace.path.read_bytes()
+
+    def unexpected_install(_paths: tuple[Path, ...]) -> None:
+        pytest.fail("incompatible wheel reached uv")
+
+    monkeypatch.setattr(plugin_module, "_run_uv_install", unexpected_install)
+    with pytest.raises(PluginManagerError, match=error):
+        manager.install("example.echo")
+    assert manager.workspace.path.read_bytes() == before
+    assert manager.installed() == ()
+
+
+def test_index_rejects_normalized_alias_of_host_distribution(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    manager = _manager(tmp_path, monkeypatch)
+    artifact = tmp_path / "example_echo_plugin-1.0.0-py3-none-any.whl"
+    _index(Path(manager.index_url), artifact, project_id="liteyukibot.v7.kernel")
+    with pytest.raises(PluginManagerError, match="targets a LiteyukiBot distribution"):
+        manager.fetch_index()
+
+
+def test_uv_dependency_resolution_is_constrained_to_each_installed_host_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    versions = {
+        "liteyukibot-v7": "7.1.0",
+        "liteyukibot-v7-kernel": "7.2.0a1",
+        "liteyukibot-v7-cordis": "7.3.0",
+        "liteyukibot-v7-adapter-onebot": "7.4.0",
+    }
+    monkeypatch.setattr(metadata, "version", versions.__getitem__)
+    monkeypatch.setattr(plugin_module, "_uv", lambda: "uv")
+    wheel = tmp_path / "echo.whl"
+
+    def install(command: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        constraints = Path(command[command.index("--constraints") + 1]).read_text(encoding="utf-8").splitlines()
+        assert set(constraints) == {f"{name}==={version}" for name, version in versions.items()}
+        assert "--no-deps" not in command
+        assert command[-1] == str(wheel)
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(subprocess, "run", install)
+    plugin_module._run_uv_install((wheel,))
 
 
 def test_disable_saves_plugin_config_and_enable_restores_it(

@@ -16,11 +16,14 @@ import tempfile
 import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from email.parser import BytesParser
+from email.policy import default as email_policy
 from importlib import metadata
 from pathlib import Path
 from typing import Any, cast
 from urllib.parse import unquote, urlsplit
 from urllib.request import Request, url2pathname, urlopen
+from zipfile import BadZipFile, ZipFile
 
 from tomli_w import dumps as dump_toml
 
@@ -34,9 +37,11 @@ CORDIS_PLUGIN_ENTRY_POINT_GROUP = "liteyukibot.cordis_plugins"
 PLUGIN_STATE_SCHEMA = 1
 MAX_INDEX_BYTES = 8 * 1024 * 1024
 MAX_ARTIFACT_BYTES = 256 * 1024 * 1024
+MAX_WHEEL_HEADER_BYTES = 1024 * 1024
 SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 BUNDLE_ID_PATTERN = re.compile(r"^[a-z][a-z0-9.-]{0,127}$")
 PROJECT_ID_PATTERN = re.compile(r"^[a-z][a-z0-9.-]{0,127}$")
+_DIRECT_REQUIREMENT = re.compile(r"^\s*([a-zA-Z0-9][a-zA-Z0-9._-]*)(?:\s*\[[^\]]*\])?\s*@")
 MANAGED_DISTRIBUTIONS = frozenset(
     {
         "liteyukibot-v7",
@@ -315,7 +320,7 @@ class PluginBundle:
         project_id: str | None = None
         if "project_id" in raw:
             project_id = _identifier(raw["project_id"], f"{subject} project ID", PROJECT_ID_PATTERN)
-            if project_id in MANAGED_DISTRIBUTIONS:
+            if _normalise_distribution(project_id) in MANAGED_DISTRIBUTIONS:
                 raise PluginManagerError(f"{subject} project ID targets a LiteyukiBot distribution")
         optional = {name: raw[name] for name in optional_names if name in raw}
         for name in ("description",):
@@ -609,6 +614,7 @@ class PluginManager:
                     target = staging / f"{len(staged):03d}" / filename
                     target.parent.mkdir()
                     _download_verified(wheel, target)
+                    _verify_wheel_metadata(target, project_id=project_id, version=bundle.version)
                     staged.append((bundle, facet, target))
             if staged:
                 _run_uv_install(tuple(item[2] for item in staged))
@@ -1096,6 +1102,62 @@ def _normalise_distribution(value: str) -> str:
     return re.sub(r"[-_.]+", "-", value).casefold()
 
 
+def _verify_wheel_metadata(path: Path, *, project_id: str, version: str) -> None:
+    """Validate the wheel's distribution identity before invoking the installer."""
+    try:
+        with ZipFile(path) as wheel:
+            records = [
+                item for item in wheel.infolist()
+                if item.filename.count("/") == 1 and item.filename.endswith(".dist-info/METADATA")
+            ]
+            if len(records) != 1:
+                raise PluginManagerError(f"plugin wheel {path.name!r} needs one .dist-info/METADATA record")
+            with wheel.open(records[0]) as stream:
+                prefix = stream.read(MAX_WHEEL_HEADER_BYTES + 1)
+    except (BadZipFile, OSError, RuntimeError) as error:
+        raise PluginManagerError(f"cannot read plugin wheel {path.name!r}: {error}") from error
+    # The description body follows the headers and need not fit the preflight read budget.
+    end = re.search(rb"\r?\n\r?\n", prefix)
+    if end is not None:
+        prefix = prefix[:end.end()]
+    elif len(prefix) > MAX_WHEEL_HEADER_BYTES:
+        raise PluginManagerError(f"plugin wheel {path.name!r} metadata headers exceed the byte limit")
+
+    headers = BytesParser(policy=email_policy).parsebytes(prefix, headersonly=True)
+    names = headers.get_all("Name", [])
+    versions = headers.get_all("Version", [])
+    expected_name = _normalise_distribution(project_id)
+    if (
+        len(names) != 1
+        or _normalise_distribution(str(names[0])) != expected_name
+        or _normalise_distribution(path.name.split("-", 1)[0]) != expected_name
+        or len(versions) != 1
+        or str(versions[0]) != version
+    ):
+        raise PluginManagerError(f"plugin wheel {path.name!r} does not match {project_id!r} {version!r} in the index")
+
+    for requirement in headers.get_all("Requires-Dist", []):
+        match = _DIRECT_REQUIREMENT.match(str(requirement))
+        if match and (name := _normalise_distribution(match[1])) in MANAGED_DISTRIBUTIONS:
+            raise PluginManagerError(
+                f"plugin wheel {path.name!r} must depend on host package {name!r} by version, not URL"
+            )
+
+
+def _host_constraints() -> str:
+    lines: list[str] = []
+    for name in sorted(MANAGED_DISTRIBUTIONS):
+        try:
+            version = metadata.version(name)
+        except metadata.PackageNotFoundError as error:
+            raise PluginManagerError(f"host package {name!r} must be installed before installing plugins") from error
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.!+_-]{0,127}", version):
+            raise PluginManagerError(f"installed host package {name!r} has an invalid version: {version!r}")
+        # A public `==` pin also admits local builds of that version.
+        lines.append(f"{name}==={version}\n")
+    return "".join(lines)
+
+
 def _uv() -> str:
     executable = shutil.which("uv")
     if executable is None:
@@ -1104,18 +1166,27 @@ def _uv() -> str:
 
 
 def _run_uv_install(paths: tuple[Path, ...]) -> None:
-    command = [_uv(), "pip", "install", "--python", sys.executable, *(str(path) for path in paths)]
-    try:
-        completed = subprocess.run(command, capture_output=True, text=True, check=False)
-    except OSError as error:
-        raise PluginManagerError(f"cannot execute uv pip install: {error}") from error
+    pins = _host_constraints()
+    with tempfile.TemporaryDirectory(prefix="liteyuki-host-pins-") as directory:
+        constraints = Path(directory) / "host.txt"
+        constraints.write_text(pins, encoding="utf-8")
+        command = [
+            _uv(), "pip", "install", "--python", sys.executable,
+            "--constraints", str(constraints), *(str(path) for path in paths),
+        ]
+        try:
+            completed = subprocess.run(command, capture_output=True, text=True, check=False)
+        except OSError as error:
+            raise PluginManagerError(f"cannot execute uv pip install: {error}") from error
     if completed.returncode != 0:
         details = (completed.stderr or completed.stdout).strip()
-        raise PluginManagerError(f"uv pip install failed: {details[-4000:]}")
+        raise PluginManagerError(
+            f"uv pip install failed with the installed LiteyukiBot versions pinned: {details[-4000:]}"
+        )
 
 
 def _run_uv_uninstall(project_id: str) -> None:
-    if project_id in MANAGED_DISTRIBUTIONS:
+    if _normalise_distribution(project_id) in MANAGED_DISTRIBUTIONS:
         raise PluginManagerError(f"refusing to uninstall managed distribution {project_id!r}")
     command = [_uv(), "pip", "uninstall", "--python", sys.executable, project_id]
     try:
