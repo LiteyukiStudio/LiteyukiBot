@@ -207,10 +207,12 @@ class LiteyukiApp:
             "liteyukibot.permissions": self._feature_config("permissions"),
             "liteyukibot.commands": self._feature_config("commands"),
             "liteyukibot.resources": self._feature_config("resources"),
-            "liteyukibot.profile": self._profile_config(),
             "liteyukibot.essentials": self._feature_config("essentials"),
         }
-        scopes = await activate_builtin_features(manager, configs=configs, providers=providers)
+        profile_database = self.settings.profile.database or self.settings.core.data_dir / "profile.sqlite3"
+        scopes = await activate_builtin_features(
+            manager, profile_database=profile_database, configs=configs, providers=providers
+        )
         active_ids = {scope.plugin_id for scope in scopes}
         self._feature_states = {
             name: "ready" if f"liteyukibot.{name}" in active_ids else "disabled"
@@ -259,12 +261,6 @@ class LiteyukiApp:
     def _feature_config(self, name: str) -> dict[str, object]:
         section = getattr(self.settings, name)
         values = cast(dict[str, object], section.model_dump(mode="json"))
-        return values
-
-    def _profile_config(self) -> dict[str, object]:
-        values = self._feature_config("profile")
-        database = self.settings.profile.database or self.settings.core.data_dir / "profile.sqlite3"
-        values["database"] = str(database)
         return values
 
     @staticmethod
