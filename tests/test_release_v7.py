@@ -10,6 +10,7 @@ from scripts.check_release import (
     ReleaseIdentity,
     project_for_tag,
     read_release_identity,
+    validate_github_bundle_trigger,
     validate_release,
 )
 from scripts.release_registry import resolve_workspace_registry, validate_first_party_pins
@@ -99,6 +100,32 @@ def test_release_identity_rejects_alpha_from_pypi_workflows() -> None:
             tag="v7.0.0a15",
             reject_alpha=True,
         )
+
+
+@pytest.mark.parametrize(
+    ("event", "tag", "prerelease"),
+    [("push", "v7.0.0a15", True), ("workflow_dispatch", "v7.0.0rc1", True), ("workflow_dispatch", "v7.0.0", False)],
+)
+def test_github_bundle_trigger_accepts_exact_tag_refs(event: str, tag: str, prerelease: bool) -> None:
+    assert validate_github_bundle_trigger(tag, event=event, ref=f"refs/tags/{tag}") is prerelease
+
+
+@pytest.mark.parametrize(
+    ("event", "tag", "ref", "reason"),
+    [
+        ("workflow_dispatch", "v7.0.0", "refs/heads/v7.0.0", "exact tag ref"),
+        ("workflow_dispatch", "v7.0.0", "refs/tags/v7.0.0rc1", "exact tag ref"),
+        ("push", "v7.0.0rc1", "refs/tags/v7.0.0rc1", "explicit RC or stable"),
+        ("push", "v7.0.0", "refs/tags/v7.0.0", "explicit RC or stable"),
+        ("workflow_dispatch", "v7.0.0a15", "refs/tags/v7.0.0a15", "explicit RC or stable"),
+        ("workflow_dispatch", "v7.0.0b2", "refs/tags/v7.0.0b2", "explicit RC or stable"),
+    ],
+)
+def test_github_bundle_trigger_rejects_branch_refs_and_other_release_routes(
+    event: str, tag: str, ref: str, reason: str
+) -> None:
+    with pytest.raises(RuntimeError, match=reason):
+        validate_github_bundle_trigger(tag, event=event, ref=ref)
 
 
 @pytest.mark.parametrize("tag", ["v6.9.0", "plugin-v0.1.0", ""])

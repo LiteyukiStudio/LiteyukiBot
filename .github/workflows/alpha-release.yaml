@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v7.0.0a*"]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a signed GitHub Release from the selected existing RC or stable tag
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -14,7 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ github.ref_name }}
-      PUBLISH_ALPHA_RELEASE: ${{ github.event_name == 'push' }}
+      PUBLISH_GITHUB_RELEASE: ${{ github.event_name == 'push' || inputs.publish }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
@@ -26,9 +31,11 @@ jobs:
           uv python install 3.14
           uv sync --locked --all-packages
       - name: Validate release source registry
+        id: identity
         run: |
-          if [[ "$PUBLISH_ALPHA_RELEASE" == true ]]; then
-            uv run python scripts/check_release.py --tag "$RELEASE_TAG"
+          if [[ "$PUBLISH_GITHUB_RELEASE" == true ]]; then
+            uv run python scripts/check_release.py --tag "$RELEASE_TAG" --publish-github-bundle \
+              --github-output "$GITHUB_OUTPUT"
           else
             uv run python scripts/check_release.py
           fi
@@ -44,7 +51,7 @@ jobs:
       - name: Generate bundle evidence
         run: uv run --group release python -m scripts.alpha_release generate --dist dist/alpha
       - name: Sign canonical manifest
-        if: github.event_name == 'push'
+        if: env.PUBLISH_GITHUB_RELEASE == 'true'
         run: >-
           uv run --group release sigstore sign
           --bundle dist/alpha/artifacts.manifest.sigstore.json
@@ -53,14 +60,21 @@ jobs:
         run: |
           bundle="$(mktemp -d)"
           cp -a dist/alpha/. "$bundle"
-          if [[ "$PUBLISH_ALPHA_RELEASE" == true ]]; then
+          if [[ "$PUBLISH_GITHUB_RELEASE" == true ]]; then
             uv run --group release python -m scripts.alpha_release verify --bundle "$bundle" --tag "$RELEASE_TAG"
           else
             uv run --group release python -m scripts.alpha_release check-artifacts --bundle "$bundle"
           fi
           uv run python -m scripts.run_alpha_bundle_installs --bundle "$bundle"
-      - name: Create immutable GitHub Release
-        if: github.event_name == 'push'
+      - name: Create GitHub Release
+        if: env.PUBLISH_GITHUB_RELEASE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$RELEASE_TAG" dist/alpha/* --title "$RELEASE_TAG" --generate-notes
+          PRERELEASE: ${{ steps.identity.outputs.prerelease }}
+        run: |
+          release_flags=()
+          if [[ "$PRERELEASE" == true ]]; then
+            release_flags+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" dist/alpha/* --verify-tag --title "$RELEASE_TAG" \
+            --generate-notes "${release_flags[@]}"

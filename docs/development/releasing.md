@@ -45,8 +45,9 @@ offline install, and verification gates.
 Set the candidate version and exact first-party dependency pins in the four
 project files of a local or review ref. Refresh `uv.lock` and run the same
 qualification steps. Manually dispatching `alpha-release.yaml` for that ref
-checks the assembled, unsigned bundle without signing, pushing a tag, or
-creating any public release. Its build and verification also run locally:
+with `publish` left unchecked checks the assembled, unsigned bundle without
+signing, pushing a tag, or creating any public release. Its build and
+verification also run locally:
 
 ```bash
 bundle=$(mktemp -d)
@@ -63,6 +64,16 @@ uv run --locked python -m scripts.run_alpha_bundle_installs --bundle "$bundle"
 `check-artifacts` checks integrity and contents, not who built the bundle. Use
 the signed `verify` command for release assets. A rehearsal is not a signed
 release and does not authorize publication or attest to other platforms.
+
+## Signed GitHub Publication
+
+After release approval, create the exact version tag at the qualified commit.
+RC and stable tags do not publish automatically. Dispatch `alpha-release.yaml`
+on the existing tag with `publish` checked. A branch ref, unsupported release
+kind, or tag that disagrees with the checkout's project metadata fails before
+signing. The workflow verifies the signature and the isolated wheel installs
+before creating the release. RCs are marked prerelease. PyPI publication is a
+separate workflow and is not part of this procedure.
 
 ## Bundle Rules
 

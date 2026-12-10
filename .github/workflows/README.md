@@ -9,8 +9,9 @@ These workflows are the executable CI and publishing contracts for v7.
 - `publish-plugins.yaml` releases kernel, Cordis, and adapter-onebot from
   immutable package-specific tags.
 - `alpha-release.yaml` creates the signed, no-PyPI Alpha bundle from a
-  `v7.0.0a*` tag after staged bundle verification. A manual run builds and
-  checks the selected ref as an unsigned rehearsal without publishing.
+  `v7.0.0a*` tag after staged bundle verification. Manual runs default to an
+  unsigned rehearsal. An explicit publishing dispatch requires an existing
+  RC or stable tag that exactly matches the checkout version.
 
 Keep tag patterns, trusted-publisher environments, `scripts/check_release.py`,
 `scripts/alpha_release.py`, and `docs/development/releasing.md` synchronized.

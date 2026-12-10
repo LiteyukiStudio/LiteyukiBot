@@ -144,15 +144,24 @@ def test_unsigned_rehearsal_checks_integrity_but_cannot_pass_signed_verification
         check_artifacts(bundle)
 
 
-def test_manual_bundle_workflow_cannot_sign_or_create_a_release() -> None:
+def test_bundle_workflow_requires_opt_in_to_sign_and_publish_a_manual_dispatch() -> None:
     path = ROOT / ".github" / "workflows" / "alpha-release.yaml"
     workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
     assert set(workflow["on"]) == {"push", "workflow_dispatch"}
     assert workflow["on"]["push"]["tags"] == ["v7.0.0a*"]
-    steps = workflow["jobs"]["bundle"]["steps"]
+    publish = workflow["on"]["workflow_dispatch"]["inputs"]["publish"]
+    assert publish["type"] == "boolean"
+    assert publish["default"] == "false"
+    job = workflow["jobs"]["bundle"]
+    assert job["env"]["PUBLISH_GITHUB_RELEASE"] == "${{ github.event_name == 'push' || inputs.publish }}"
+    steps = job["steps"]
     effects = [step for step in steps if any(text in step.get("run", "") for text in ("sigstore sign", "gh release"))]
     assert len(effects) == 2
-    assert all(step["if"] == "github.event_name == 'push'" for step in effects)
+    assert all(step["if"] == "env.PUBLISH_GITHUB_RELEASE == 'true'" for step in effects)
+    identity = next(step for step in steps if step.get("id") == "identity")
+    assert "--publish-github-bundle" in identity["run"]
+    assert steps.index(identity) < steps.index(effects[0]) < steps.index(effects[1])
+    assert "--verify-tag" in effects[1]["run"]
 
 
 def test_bundle_verifier_rejects_a_missing_target_component(tmp_path: Path) -> None:
