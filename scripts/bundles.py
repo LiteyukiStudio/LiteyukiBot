@@ -458,37 +458,16 @@ def _verify_signature(
         raise BundleError("Sigstore identity verification failed")
 
 
-def verify_bundle(
-    bundle: Path,
-    *,
-    tag: str = BUNDLE_TAG,
-    sigstore_command: str = "sigstore",
-    signature_verifier: SignatureVerifier | None = None,
-) -> VerifiedBundle:
-    """Verify a signed, complete, offline bundle before any profile mutation.
-
-    Args:
-        bundle: The bundle value used by the operation.
-        tag: The tag value used by the operation.
-        sigstore_command: The sigstore command value used by the operation.
-        signature_verifier: The signature verifier value used by the operation.
-
-    Returns:
-        The `VerifiedBundle` result produced by the operation.
-    """
-
+def check_artifacts(bundle: Path, *, tag: str = BUNDLE_TAG) -> VerifiedBundle:
+    """Check a local bundle's integrity and inventory without authenticating its origin."""
     bundle = bundle.resolve()
     if tag != BUNDLE_TAG:
-        raise BundleError(f"current Alpha bundle tag must be {BUNDLE_TAG}")
+        raise BundleError(f"current release bundle tag must be {BUNDLE_TAG}")
     if not bundle.is_dir():
         raise BundleError(f"bundle directory does not exist: {bundle}")
-    manifest_path = bundle / BUNDLE_MANIFEST_NAME
-    signature_path = bundle / BUNDLE_SIGNATURE_NAME
-    if not signature_path.is_file():
-        raise BundleError("bundle is missing the Sigstore manifest bundle")
-    manifest = read_canonical_json(manifest_path)
+    manifest = read_canonical_json(bundle / BUNDLE_MANIFEST_NAME)
     if manifest.get("schema_version") != 1 or manifest.get("baseline") != dict(BUNDLE_BASELINE):
-        raise BundleError("manifest schema or frozen Alpha15 baseline is invalid")
+        raise BundleError("manifest schema or configuration baseline is invalid")
     if manifest.get("release") != {"tag": tag, "version": BUNDLE_VERSION}:
         raise BundleError("manifest release tag or version is invalid")
     components = manifest.get("components")
@@ -522,14 +501,30 @@ def verify_bundle(
     _validate_records(bundle, records, enforce_disk_set=True)
     dependency_lock = _verify_dependency_lock(bundle, manifest, records)
     _verify_sbom(bundle, manifest, records)
+    return VerifiedBundle(bundle, manifest, dependency_lock, records)
+
+
+def verify_bundle(
+    bundle: Path,
+    *,
+    tag: str = BUNDLE_TAG,
+    sigstore_command: str = "sigstore",
+    signature_verifier: SignatureVerifier | None = None,
+) -> VerifiedBundle:
+    """Require the exact tag's GitHub Sigstore identity as well as artifact integrity."""
+    bundle = bundle.resolve()
+    signature = bundle / BUNDLE_SIGNATURE_NAME
+    if not signature.is_file():
+        raise BundleError("bundle is missing the Sigstore manifest bundle")
+    checked = check_artifacts(bundle, tag=tag)
     _verify_signature(
-        signature_path,
-        manifest_path,
+        signature,
+        bundle / BUNDLE_MANIFEST_NAME,
         tag,
         command=sigstore_command,
         verifier=signature_verifier,
     )
-    return VerifiedBundle(bundle, manifest, dependency_lock, records)
+    return checked
 
 
 def requirements_from_lock(verified: VerifiedBundle) -> tuple[str, ...]:
@@ -568,6 +563,7 @@ __all__ = [
     "artifact_kind",
     "artifact_metadata",
     "artifact_record",
+    "check_artifacts",
     "artifact_records",
     "canonical_json",
     "read_canonical_json",

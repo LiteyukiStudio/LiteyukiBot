@@ -9,6 +9,7 @@ import zipfile
 from pathlib import Path
 
 import pytest
+import yaml
 from scripts.alpha_release import (
     ALPHA_TAG,
     ALPHA_VERSION,
@@ -16,6 +17,7 @@ from scripts.alpha_release import (
     RELEASE_COMPONENTS,
     SIGNATURE_NAME,
     AlphaReleaseError,
+    check_artifacts,
     create_manifest,
     create_sbom,
     validate_source_registry,
@@ -71,7 +73,7 @@ def test_source_registry_matches_alpha15_target() -> None:
     validate_source_registry(ROOT)
     registry = resolve_workspace_registry(ROOT)
     assert {component.distribution for component in registry.components} == TARGET_DISTRIBUTIONS
-    assert {component.version for component in registry.components} == {"7.0.0a15"}
+    assert {component.version for component in registry.components} == {ALPHA_VERSION}
 
 
 def test_alpha_release_script_supports_direct_execution() -> None:
@@ -108,6 +110,49 @@ def test_bundle_manifest_is_canonical_and_verifies_four_artifacts(tmp_path: Path
     )
 
     assert calls == [(bundle / SIGNATURE_NAME, bundle / MANIFEST_NAME, ALPHA_TAG)]
+
+
+@pytest.mark.parametrize("version", ["7.0.0rc1", "7.0.0"])
+def test_manifest_uses_the_staged_checkout_version(tmp_path: Path, version: str) -> None:
+    root = tmp_path / "source"
+    dist = tmp_path / "bundle"
+    dist.mkdir()
+    for component in RELEASE_COMPONENTS:
+        project = Path(component.project_dir) / "pyproject.toml"
+        (root / project).parent.mkdir(parents=True, exist_ok=True)
+        metadata = (ROOT / project).read_text(encoding="utf-8")
+        (root / project).write_text(metadata.replace(ALPHA_VERSION, version), encoding="utf-8")
+        _wheel(dist, component.distribution, version)
+        if component.requires_sdist:
+            _sdist(dist, component.distribution, version)
+
+    manifest = json.loads(create_manifest(root, dist).read_bytes())
+
+    assert manifest["release"] == {"tag": f"v{version}", "version": version}
+    assert {item["version"] for item in manifest["components"]} == {version}
+
+
+def test_unsigned_rehearsal_checks_integrity_but_cannot_pass_signed_verification(tmp_path: Path) -> None:
+    bundle = _bundle(tmp_path)
+    (bundle / SIGNATURE_NAME).unlink()
+    check_artifacts(bundle)
+    with pytest.raises(AlphaReleaseError, match="Sigstore"):
+        verify_bundle(bundle)
+
+    next(bundle.glob("*.whl")).write_bytes(b"tampered")
+    with pytest.raises(AlphaReleaseError, match="integrity"):
+        check_artifacts(bundle)
+
+
+def test_manual_bundle_workflow_cannot_sign_or_create_a_release() -> None:
+    path = ROOT / ".github" / "workflows" / "alpha-release.yaml"
+    workflow = yaml.load(path.read_text(encoding="utf-8"), Loader=yaml.BaseLoader)
+    assert set(workflow["on"]) == {"push", "workflow_dispatch"}
+    assert workflow["on"]["push"]["tags"] == ["v7.0.0a*"]
+    steps = workflow["jobs"]["bundle"]["steps"]
+    effects = [step for step in steps if any(text in step.get("run", "") for text in ("sigstore sign", "gh release"))]
+    assert len(effects) == 2
+    assert all(step["if"] == "github.event_name == 'push'" for step in effects)
 
 
 def test_bundle_verifier_rejects_a_missing_target_component(tmp_path: Path) -> None:

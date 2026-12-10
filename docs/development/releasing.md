@@ -1,4 +1,4 @@
-# Alpha15 Release Procedure
+# v7 Release Bundle Procedure
 
 Alpha15 is a signed GitHub Release bundle. It is not uploaded to PyPI. The
 release identity is `v7.0.0a15`, and the bundle contains exactly these four
@@ -12,8 +12,9 @@ lockstep distributions:
 | `adapter-onebot` | `liteyukibot-v7-adapter-onebot` | `packages/adapter-onebot` |
 
 The canonical identities, tags, dependency pins, verifier commands, and
-manifest order live in `scripts/release_registry.py`. All four project
-versions and all internal dependency pins must equal `7.0.0a15`.
+manifest order live in `scripts/release_registry.py`. The root project version
+determines the bundle tag. All four project versions and all internal
+dependency pins must match it.
 
 ## Local Qualification
 
@@ -38,6 +39,30 @@ uv run python -m scripts.run_tool_install_smoke
 before building the bundle. The CI workflow is the authoritative complete
 sequence; the Alpha workflow repeats the source, build, manifest, signature,
 offline install, and verification gates.
+
+## Candidate Rehearsal
+
+Set the candidate version and exact first-party dependency pins in the four
+project files of a local or review ref. Refresh `uv.lock` and run the same
+qualification steps. Manually dispatching `alpha-release.yaml` for that ref
+checks the assembled, unsigned bundle without signing, pushing a tag, or
+creating any public release. Its build and verification also run locally:
+
+```bash
+bundle=$(mktemp -d)
+uv build --all-packages --out-dir "$bundle"
+uv export --locked --all-packages --no-dev --no-emit-workspace --format requirements.txt \
+  --output-file "$bundle/dependencies.requirements.txt"
+uv run --no-project --with pip python -m pip wheel \
+  --requirement "$bundle/dependencies.requirements.txt" --wheel-dir "$bundle" --no-deps
+uv run --locked --group release python -m scripts.alpha_release generate --dist "$bundle"
+uv run --locked --group release python -m scripts.alpha_release check-artifacts --bundle "$bundle"
+uv run --locked python -m scripts.run_alpha_bundle_installs --bundle "$bundle"
+```
+
+`check-artifacts` checks integrity and contents, not who built the bundle. Use
+the signed `verify` command for release assets. A rehearsal is not a signed
+release and does not authorize publication or attest to other platforms.
 
 ## Bundle Rules
 

@@ -1,20 +1,12 @@
-"""Build and verify the signed, lockstep Alpha release bundle."""
+"""Build and verify the lockstep release bundle."""
 
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import shlex
-import subprocess
-import tarfile
-import tomllib
-import zipfile
 from collections.abc import Callable, Mapping, Sequence
-from email import policy
-from email.parser import BytesParser
 from pathlib import Path
-from typing import Any, cast
+from typing import cast
 
 try:
     from scripts.bundles import (
@@ -26,7 +18,12 @@ try:
         BUNDLE_TAG,
         BUNDLE_VERSION,
         BundleError,
+        artifact_records,
+        canonical_json,
+        read_canonical_json,
+        sha256_file,
     )
+    from scripts.bundles import check_artifacts as check_offline_artifacts
     from scripts.bundles import verify_bundle as verify_offline_bundle
 except ModuleNotFoundError:  # pragma: no cover - exercised by direct script execution
     from bundles import (  # type: ignore[import-not-found, no-redef]
@@ -38,13 +35,19 @@ except ModuleNotFoundError:  # pragma: no cover - exercised by direct script exe
         BUNDLE_TAG,
         BUNDLE_VERSION,
         BundleError,
+        artifact_records,
+        canonical_json,
+        read_canonical_json,
+        sha256_file,
     )
+    from bundles import check_artifacts as check_offline_artifacts  # type: ignore[no-redef]
     from bundles import verify_bundle as verify_offline_bundle  # type: ignore[no-redef]
 
 try:
     from scripts.release_registry import (
         ReleaseRegistryError,
         WorkspaceComponent,
+        WorkspaceRegistry,
         normalize_distribution_name,
         resolve_workspace_registry,
         validate_first_party_pins,
@@ -53,6 +56,7 @@ except ModuleNotFoundError:  # pragma: no cover - exercised by direct script exe
     from release_registry import (  # type: ignore[import-not-found, no-redef]
         ReleaseRegistryError,
         WorkspaceComponent,
+        WorkspaceRegistry,
         normalize_distribution_name,
         resolve_workspace_registry,
         validate_first_party_pins,
@@ -60,7 +64,7 @@ except ModuleNotFoundError:  # pragma: no cover - exercised by direct script exe
 
 
 class AlphaReleaseError(BundleError):
-    """Raised when an Alpha bundle does not satisfy its frozen contract."""
+    """Raised when a release bundle does not satisfy its contract."""
 
 
 ALPHA_VERSION = BUNDLE_VERSION
@@ -69,133 +73,22 @@ MANIFEST_NAME = BUNDLE_MANIFEST_NAME
 LOCK_NAME = BUNDLE_LOCK_NAME
 SBOM_NAME = BUNDLE_SBOM_NAME
 SIGNATURE_NAME = BUNDLE_SIGNATURE_NAME
-OIDC_ISSUER = "https://token.actions.githubusercontent.com"
-WORKFLOW_PATH = ".github/workflows/alpha-release.yaml"
 BASELINE: Mapping[str, int] = BUNDLE_BASELINE
 AlphaComponent = WorkspaceComponent
 _REGISTRY = resolve_workspace_registry(Path(__file__).resolve().parents[1])
 RELEASE_COMPONENTS: tuple[AlphaComponent, ...] = _REGISTRY.alpha_bundle_components
-LOCKSTEP_COMPONENTS: tuple[AlphaComponent, ...] = tuple(
-    component for component in RELEASE_COMPONENTS if not component.independent
-)
-INDEPENDENT_COMPONENTS: tuple[AlphaComponent, ...] = tuple(
-    component for component in RELEASE_COMPONENTS if component.independent
-)
 
 SignatureVerifier = Callable[[Path, Path, str], None]
 
 
-def _canonical_json(value: object) -> bytes:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode("utf-8")
-
-
-def _sha256(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _project(root: Path, component: AlphaComponent) -> dict[str, Any]:
-    project_file = root / component.project_dir / "pyproject.toml"
-    try:
-        document = tomllib.loads(project_file.read_text(encoding="utf-8"))
-    except OSError as error:
-        raise AlphaReleaseError(f"cannot read {project_file}") from error
-    project = document.get("project")
-    if not isinstance(project, dict):
-        raise AlphaReleaseError(f"{project_file} does not contain a [project] table")
-    return cast(dict[str, Any], project)
-
-
-def _string_field(project: Mapping[str, Any], name: str, *, context: str) -> str:
-    value = project.get(name)
-    if not isinstance(value, str) or not value:
-        raise AlphaReleaseError(f"{context} has no non-empty project.{name}")
-    return value
-
-
-def certificate_identity(tag: str = ALPHA_TAG) -> str:
-    return f"https://github.com/LiteyukiStudio/LiteyukiBot/{WORKFLOW_PATH}@refs/tags/{tag}"
-
-
-def validate_source_registry(root: Path) -> None:
-    """Check that source metadata is exactly the current Alpha inventory."""
-
+def validate_source_registry(root: Path) -> WorkspaceRegistry:
+    """Check the workspace inventory, lockstep version, and exact internal pins."""
     try:
         registry = resolve_workspace_registry(root)
         validate_first_party_pins(registry)
     except ReleaseRegistryError as error:
         raise AlphaReleaseError(str(error)) from error
-
-    root_component = registry.by_component_id["root"]
-    root_project = _project(root, root_component)
-    root_version = _string_field(root_project, "version", context="pyproject.toml")
-    if root_version != ALPHA_VERSION:
-        raise AlphaReleaseError(f"root project must use Alpha version {ALPHA_VERSION}")
-
-    for component in registry.components:
-        project = _project(root, component)
-        context = str(Path(component.project_dir) / "pyproject.toml")
-        if _string_field(project, "name", context=context) != component.distribution:
-            raise AlphaReleaseError(f"{context} distribution does not match the Alpha registry")
-        if _string_field(project, "version", context=context) != component.release_version:
-            raise AlphaReleaseError(f"{context} must use Alpha version {component.release_version}")
-
-def _distribution_metadata(path: Path) -> tuple[str, str]:
-    metadata_bytes: bytes
-    if path.suffix == ".whl":
-        with zipfile.ZipFile(path) as archive:
-            names = tuple(
-                name for name in archive.namelist() if name.endswith(".dist-info/METADATA") and name.count("/") == 1
-            )
-            if len(names) != 1:
-                raise AlphaReleaseError(f"{path.name} has no unique wheel METADATA file")
-            metadata_bytes = archive.read(names[0])
-    elif path.name.endswith(".tar.gz"):
-        with tarfile.open(path, "r:gz") as archive:
-            members = tuple(member for member in archive.getmembers() if member.name.endswith("/PKG-INFO"))
-            preferred = tuple(member for member in members if ".egg-info/" not in member.name.lower())
-            candidates = preferred or members
-            if len(candidates) != 1:
-                raise AlphaReleaseError(f"{path.name} has no unique source PKG-INFO file")
-            extracted = archive.extractfile(candidates[0])
-            if extracted is None:
-                raise AlphaReleaseError(f"cannot read {path.name} PKG-INFO")
-            metadata_bytes = extracted.read()
-    else:
-        raise AlphaReleaseError(f"unsupported release artifact {path.name}")
-    message = BytesParser(policy=policy.default).parsebytes(metadata_bytes)
-    name, version = message.get("Name"), message.get("Version")
-    if not isinstance(name, str) or not isinstance(version, str) or not name or not version:
-        raise AlphaReleaseError(f"{path.name} has invalid package metadata")
-    return name, version
-
-
-def _artifact_kind(path: Path) -> str:
-    if path.suffix == ".whl":
-        return "wheel"
-    if path.name.endswith(".tar.gz"):
-        return "sdist"
-    raise AlphaReleaseError(f"unsupported release artifact {path.name}")
-
-
-def _artifact_records(dist: Path) -> list[dict[str, object]]:
-    records: list[dict[str, object]] = []
-    for path in sorted(dist.iterdir()):
-        if not path.is_file() or path.name in {MANIFEST_NAME, LOCK_NAME, SBOM_NAME, SIGNATURE_NAME}:
-            continue
-        if path.suffix != ".whl" and not path.name.endswith(".tar.gz"):
-            continue
-        distribution, version = _distribution_metadata(path)
-        records.append(
-            {
-                "filename": path.name,
-                "bytes": path.stat().st_size,
-                "sha256": _sha256(path),
-                "distribution": distribution,
-                "version": version,
-                "kind": _artifact_kind(path),
-            }
-        )
-    return records
+    return registry
 
 
 def _validate_artifact_set(
@@ -213,7 +106,7 @@ def _validate_artifact_set(
         normalized = normalize_distribution_name(distribution)
         component = expected.get(normalized)
         if component is not None and version != component.release_version:
-            raise AlphaReleaseError(f"{distribution} artifact has the wrong Alpha version")
+            raise AlphaReleaseError(f"{distribution} artifact has the wrong release version")
         if normalized in observed:
             observed[normalized].add(kind)
     for component in components:
@@ -225,22 +118,21 @@ def _validate_artifact_set(
 
 
 def create_manifest(root: Path, dist: Path) -> Path:
-    """Write the exact canonical Alpha manifest for staged release artifacts."""
+    """Write a canonical manifest for the release defined by the source metadata."""
 
-    validate_source_registry(root)
-    registry = resolve_workspace_registry(root)
+    registry = validate_source_registry(root)
+    version = registry.by_component_id["root"].release_version
     components_for_release = registry.alpha_bundle_components
-    records = _artifact_records(dist)
+    records = artifact_records(dist)
     _validate_artifact_set(records, components_for_release)
     components: list[dict[str, object]] = []
     for component in components_for_release:
-        project = _project(root, component)
         components.append(
             {
                 "id": component.component_id,
                 "distribution": component.distribution,
                 "version": component.release_version,
-                "license": _string_field(project, "license", context=component.project_dir),
+                "license": component.license,
                 "reserved": component.reserved,
                 "independent": component.independent,
             }
@@ -263,7 +155,7 @@ def create_manifest(root: Path, dist: Path) -> Path:
             tuple(record.get(field) for field in ("filename", "bytes", "sha256")) for record in records
         }:
             raise AlphaReleaseError("dependency lock does not cover the staged artifact set")
-        if lock_path.read_bytes() != _canonical_json(lock_payload):
+        if lock_path.read_bytes() != canonical_json(lock_payload):
             raise AlphaReleaseError("dependency lock is not canonical UTF-8 JSON")
     else:
         lock_payload = {
@@ -277,28 +169,28 @@ def create_manifest(root: Path, dist: Path) -> Path:
             ),
             "artifacts": records,
         }
-        lock_path.write_bytes(_canonical_json(lock_payload))
+        lock_path.write_bytes(canonical_json(lock_payload))
     payload: dict[str, object] = {
         "schema_version": 1,
-        "release": {"tag": ALPHA_TAG, "version": ALPHA_VERSION},
+        "release": {"tag": f"v{version}", "version": version},
         "baseline": dict(BASELINE),
         "components": components,
         "artifacts": records,
         "dependency_lock": {
             "filename": LOCK_NAME,
             "bytes": lock_path.stat().st_size,
-            "sha256": _sha256(lock_path),
+            "sha256": sha256_file(lock_path),
         },
     }
     output = dist / MANIFEST_NAME
-    output.write_bytes(_canonical_json(payload))
+    output.write_bytes(canonical_json(payload))
     return output
 
 
 def create_sbom(dist: Path) -> Path:
     """Write a deterministic CycloneDX inventory for the manifest's component set."""
 
-    manifest = _read_manifest(dist / MANIFEST_NAME)
+    manifest = read_canonical_json(dist / MANIFEST_NAME)
     components = manifest["components"]
     records = manifest["artifacts"]
     assert isinstance(components, list) and isinstance(records, list)
@@ -340,24 +232,13 @@ def create_sbom(dist: Path) -> Path:
         )
     payload = {"bomFormat": "CycloneDX", "specVersion": "1.5", "version": 1, "components": bom_components}
     output = dist / SBOM_NAME
-    output.write_bytes(_canonical_json(payload))
+    output.write_bytes(canonical_json(payload))
     return output
-
-
-def _read_manifest(path: Path) -> dict[str, object]:
-    try:
-        raw = path.read_bytes()
-        value = json.loads(raw)
-    except (OSError, json.JSONDecodeError) as error:
-        raise AlphaReleaseError(f"cannot read canonical manifest {path}") from error
-    if not isinstance(value, dict) or raw != _canonical_json(value):
-        raise AlphaReleaseError("manifest is not canonical UTF-8 JSON")
-    return cast(dict[str, object], value)
 
 
 def _verify_manifest_shape(manifest: Mapping[str, object], *, tag: str) -> list[Mapping[str, object]]:
     if manifest.get("schema_version") != 1 or manifest.get("baseline") != dict(BASELINE):
-        raise AlphaReleaseError("manifest schema or frozen baseline does not match the current Alpha")
+        raise AlphaReleaseError("manifest schema or configuration baseline does not match this release")
     release = manifest.get("release")
     if release != {"tag": tag, "version": ALPHA_VERSION}:
         raise AlphaReleaseError("manifest release tag or version is invalid")
@@ -377,7 +258,7 @@ def _verify_manifest_shape(manifest: Mapping[str, object], *, tag: str) -> list[
         observed[component_id] = distribution
         observed_ids.append(component_id)
     if observed != expected:
-        raise AlphaReleaseError("manifest component inventory does not match the current Alpha")
+        raise AlphaReleaseError("manifest component inventory does not match this release")
     if len(components) != len(expected) or tuple(observed_ids) != tuple(expected_components):
         raise AlphaReleaseError("manifest component inventory contains duplicates")
     for component in components:
@@ -400,24 +281,14 @@ def _verify_manifest_shape(manifest: Mapping[str, object], *, tag: str) -> list[
     return [cast(Mapping[str, object], record) for record in artifacts]
 
 
-def _run_sigstore(signature: Path, manifest: Path, tag: str, command: str) -> None:
-    completed = subprocess.run(
-        [
-            *shlex.split(command),
-            "verify",
-            "identity",
-            "--bundle",
-            str(signature),
-            "--cert-identity",
-            certificate_identity(tag),
-            "--cert-oidc-issuer",
-            OIDC_ISSUER,
-            str(manifest),
-        ],
-        check=False,
-    )
-    if completed.returncode != 0:
-        raise AlphaReleaseError("Sigstore identity verification failed")
+def check_artifacts(bundle: Path, *, tag: str = ALPHA_TAG) -> None:
+    """Validate locally built artifacts for an unsigned rehearsal."""
+    try:
+        checked = check_offline_artifacts(bundle, tag=tag)
+        _verify_manifest_shape(checked.manifest, tag=tag)
+        _validate_artifact_set(checked.artifact_records)
+    except BundleError as error:
+        raise AlphaReleaseError(str(error)) from error
 
 
 def verify_bundle(
@@ -427,7 +298,7 @@ def verify_bundle(
     sigstore_command: str = "sigstore",
     signature_verifier: SignatureVerifier | None = None,
 ) -> None:
-    """Verify a downloaded Alpha bundle without reading source metadata."""
+    """Verify the current release's signed bundle."""
     try:
         verified = verify_offline_bundle(
             bundle,
@@ -449,6 +320,8 @@ def _parser() -> argparse.ArgumentParser:
     generate = commands.add_parser("generate")
     generate.add_argument("--root", type=Path, default=Path.cwd())
     generate.add_argument("--dist", type=Path, required=True)
+    artifacts = commands.add_parser("check-artifacts", help="check the output of a local unsigned rehearsal")
+    artifacts.add_argument("--bundle", type=Path, required=True)
     verify = commands.add_parser("verify")
     verify.add_argument("--bundle", type=Path, required=True)
     verify.add_argument("--tag", default=ALPHA_TAG)
@@ -468,6 +341,9 @@ def main() -> int:
         return 0
     if args.command == "verify":
         verify_bundle(args.bundle.resolve(), tag=args.tag, sigstore_command=args.sigstore_command)
+        return 0
+    if args.command == "check-artifacts":
+        check_artifacts(args.bundle.resolve())
         return 0
     raise AssertionError(f"unexpected command {args.command}")
 

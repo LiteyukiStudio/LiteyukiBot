@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from scripts.bundles import BUNDLE_VERSION
 from scripts.run_isolated_install import _clean_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,7 @@ def main() -> int:
         uv,
         "run",
         "--no-project",
+        "--isolated",
         "--python",
         "3.14",
         "--with",
@@ -31,7 +33,7 @@ def main() -> int:
         "python",
         str(ROOT / "scripts" / "verify_kernel_install.py"),
         "--expected-version",
-        "7.0.0a15",
+        BUNDLE_VERSION,
     ]
     with tempfile.TemporaryDirectory() as directory:
         subprocess.run(command, cwd=directory, env=_clean_environment(os.environ), check=True)

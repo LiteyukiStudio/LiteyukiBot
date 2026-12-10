@@ -1,8 +1,9 @@
-name: Build LiteyukiBot Alpha Bundle
+name: Build LiteyukiBot Release Bundle
 
 on:
   push:
     tags: ["v7.0.0a*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,6 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RELEASE_TAG: ${{ github.ref_name }}
+      PUBLISH_ALPHA_RELEASE: ${{ github.event_name == 'push' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
@@ -23,16 +25,16 @@ jobs:
         run: |
           uv python install 3.14
           uv sync --locked --all-packages
-      - name: Validate Alpha source registry
+      - name: Validate release source registry
         run: |
-          uv run python scripts/check_release.py --tag "$RELEASE_TAG"
+          if [[ "$PUBLISH_ALPHA_RELEASE" == true ]]; then
+            uv run python scripts/check_release.py --tag "$RELEASE_TAG"
+          else
+            uv run python scripts/check_release.py
+          fi
           uv run --group release python -m scripts.alpha_release check-source
       - name: Build target distributions
-        run: |
-          uv build --project packages/kernel --out-dir dist/alpha
-          uv build --project packages/cordis --out-dir dist/alpha
-          uv build --project packages/adapter-onebot --out-dir dist/alpha
-          uv build --project . --out-dir dist/alpha
+        run: uv build --all-packages --out-dir dist/alpha --clear
       - name: Stage wheels for the resolved offline dependency closure
         run: |
           uv export --locked --all-packages --no-dev --no-emit-workspace --format requirements.txt \
@@ -42,6 +44,7 @@ jobs:
       - name: Generate bundle evidence
         run: uv run --group release python -m scripts.alpha_release generate --dist dist/alpha
       - name: Sign canonical manifest
+        if: github.event_name == 'push'
         run: >-
           uv run --group release sigstore sign
           --bundle dist/alpha/artifacts.manifest.sigstore.json
@@ -50,9 +53,14 @@ jobs:
         run: |
           bundle="$(mktemp -d)"
           cp -a dist/alpha/. "$bundle"
-          uv run --group release python -m scripts.alpha_release verify --bundle "$bundle"
+          if [[ "$PUBLISH_ALPHA_RELEASE" == true ]]; then
+            uv run --group release python -m scripts.alpha_release verify --bundle "$bundle" --tag "$RELEASE_TAG"
+          else
+            uv run --group release python -m scripts.alpha_release check-artifacts --bundle "$bundle"
+          fi
           uv run python -m scripts.run_alpha_bundle_installs --bundle "$bundle"
       - name: Create immutable GitHub Release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$RELEASE_TAG" dist/alpha/* --title "$RELEASE_TAG" --generate-notes
