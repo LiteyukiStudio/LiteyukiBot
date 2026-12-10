@@ -1,6 +1,6 @@
 # Configuration v7
 
-**Status:** Alpha15 active contract.
+**Status:** Active v7.0 contract.
 
 Configuration v7 is the TOML document loaded by `liteyukibot.config`. It
 requires `config_version = 7` and contains `core`, `logging`, `i18n`, `cordis`,

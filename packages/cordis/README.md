@@ -1,7 +1,7 @@
 # LiteyukiBot Cordis Plugin v1
 
 `liteyukibot-v7-cordis` is the trusted in-process extension layer for
-LiteyukiBot Alpha15. It depends only on `liteyukibot-v7-kernel`.
+LiteyukiBot v7.0. It depends only on `liteyukibot-v7-kernel`.
 
 Plugins publish one callable factory in the `liteyukibot.cordis_plugins`
 entry-point group. The root application loads only IDs explicitly listed in

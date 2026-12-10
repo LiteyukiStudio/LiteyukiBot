@@ -4,9 +4,8 @@
 SnowLuma. It depends only on the kernel contracts and `websockets`; it does not
 embed an HTTP listener or a framework runtime.
 
-Alpha15 is distributed as a signed GitHub Release bundle rather than through
-PyPI. Install the root bundle and use the workspace's pinned adapter package;
-do not add this Alpha15 package from a public package index.
+For a bundle installation, use the adapter wheel shipped with the root
+application. Do not mix wheels from different LiteyukiBot releases.
 
 Configure one or more accounts in the application composition:
 

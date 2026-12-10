@@ -1,6 +1,6 @@
 [project]
 name = "liteyukibot-v7-adapter-onebot"
-version = "7.0.0a15"
+version = "7.0.0rc1"
 description = "OneBot v11 SnowLuma adapter for LiteyukiBot v7."
 readme = "README.md"
 requires-python = ">=3.14"
@@ -10,7 +10,7 @@ authors = [
     { name = "LiteyukiStudio" },
 ]
 dependencies = [
-    "liteyukibot-v7-kernel==7.0.0a15",
+    "liteyukibot-v7-kernel==7.0.0rc1",
     "websockets>=15,<16",
 ]
 

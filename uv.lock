@@ -610,7 +610,7 @@ wheels = [
 
 [[package]]
 name = "liteyukibot-v7"
-version = "7.0.0a15"
+version = "7.0.0rc1"
 source = { editable = "." }
 dependencies = [
     { name = "liteyukibot-v7-adapter-onebot" },
@@ -669,7 +669,7 @@ release = [
 
 [[package]]
 name = "liteyukibot-v7-adapter-onebot"
-version = "7.0.0a15"
+version = "7.0.0rc1"
 source = { editable = "packages/adapter-onebot" }
 dependencies = [
     { name = "liteyukibot-v7-kernel" },
@@ -684,7 +684,7 @@ requires-dist = [
 
 [[package]]
 name = "liteyukibot-v7-cordis"
-version = "7.0.0a15"
+version = "7.0.0rc1"
 source = { editable = "packages/cordis" }
 dependencies = [
     { name = "liteyukibot-v7-kernel" },
@@ -695,7 +695,7 @@ requires-dist = [{ name = "liteyukibot-v7-kernel", editable = "packages/kernel" 
 
 [[package]]
 name = "liteyukibot-v7-kernel"
-version = "7.0.0a15"
+version = "7.0.0rc1"
 source = { editable = "packages/kernel" }
 dependencies = [
     { name = "pydantic" },

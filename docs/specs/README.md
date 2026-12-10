@@ -1,6 +1,6 @@
-# Alpha15 Specifications
+# v7 Specifications
 
-Only current, implemented Alpha15 contracts live here:
+Only current, implemented v7.0 contracts live here:
 
 - [Configuration v7](configuration-v7.md)
 - [Core Event and Action v1](core-event-action-v1.md)

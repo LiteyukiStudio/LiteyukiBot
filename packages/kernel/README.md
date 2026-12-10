@@ -1,6 +1,6 @@
 # LiteyukiBot v7 Kernel
 
-`liteyukibot-v7-kernel` owns the protocol-neutral Alpha15 contracts:
+`liteyukibot-v7-kernel` owns the protocol-neutral v7 contracts:
 
 - immutable JSON-safe event, message and action models;
 - bounded `EventBus` and source-correlated `ActionService`; EventBus queue,
