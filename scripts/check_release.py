@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import tomllib
 from dataclasses import dataclass
@@ -20,6 +21,8 @@ except ModuleNotFoundError:  # pragma: no cover - exercised by direct script exe
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 _ALPHA_VERSION = re.compile(r"a\d+(?:[.+-]|$)", re.IGNORECASE)
+_ALPHA_BUNDLE_TAG = re.compile(r"v7\.0\.0a[0-9]+")
+_MANUAL_BUNDLE_TAG = re.compile(r"v7\.[0-9]+\.[0-9]+(?P<candidate>rc[1-9][0-9]*)?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,12 +119,24 @@ def _result(project: ReleaseProject, identity: ReleaseIdentity) -> dict[str, str
     }
 
 
+def validate_github_bundle_trigger(tag: str | None, *, event: str | None, ref: str | None) -> bool:
+    """Require a matching tag ref and return whether the bundle is a prerelease."""
+    if tag is None or ref != f"refs/tags/{tag}":
+        raise RuntimeError("GitHub bundle publication requires the exact tag ref, not a branch")
+    if event == "push" and _ALPHA_BUNDLE_TAG.fullmatch(tag):
+        return True
+    if event == "workflow_dispatch" and (match := _MANUAL_BUNDLE_TAG.fullmatch(tag)):
+        return match["candidate"] is not None
+    raise RuntimeError("only Alpha tag pushes and explicit RC or stable tag dispatches can publish a GitHub bundle")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--package", choices=tuple(RELEASE_PROJECTS))
     parser.add_argument("--tag")
     parser.add_argument("--github-output", type=Path)
     parser.add_argument("--reject-alpha", action="store_true")
+    parser.add_argument("--publish-github-bundle", action="store_true")
     args = parser.parse_args()
 
     if args.package is not None:
@@ -133,6 +148,11 @@ def main() -> int:
     identity = read_release_identity(project.project_file)
     validate_release(identity, project=project, tag=args.tag, reject_alpha=args.reject_alpha)
     result = _result(project, identity)
+    if args.publish_github_bundle:
+        prerelease = validate_github_bundle_trigger(
+            args.tag, event=os.environ.get("GITHUB_EVENT_NAME"), ref=os.environ.get("GITHUB_REF")
+        )
+        result["prerelease"] = str(prerelease).lower()
 
     if args.github_output is not None:
         with args.github_output.open("a", encoding="utf-8") as output:

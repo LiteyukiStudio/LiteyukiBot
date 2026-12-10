@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import importlib.metadata
-import re
 from pathlib import Path
 
 import pytest
@@ -11,6 +10,7 @@ from scripts.check_release import (
     ReleaseIdentity,
     project_for_tag,
     read_release_identity,
+    validate_github_bundle_trigger,
     validate_release,
 )
 from scripts.release_registry import resolve_workspace_registry, validate_first_party_pins
@@ -26,8 +26,9 @@ TARGET_DISTRIBUTIONS = {
 
 
 def test_root_version_comes_from_the_target_distribution() -> None:
-    assert BUNDLE_VERSION == "7.0.0a15"
-    assert importlib.metadata.version("liteyukibot-v7") == BUNDLE_VERSION
+    identity = read_release_identity(ROOT / "pyproject.toml")
+    assert BUNDLE_VERSION == importlib.metadata.version("liteyukibot-v7") == identity.version
+    assert BUNDLE_TAG == f"v{identity.version}"
 
 
 def test_release_registry_contains_exactly_the_four_alpha_distributions() -> None:
@@ -62,9 +63,9 @@ def test_publishable_projection_contains_only_target_projects() -> None:
 def test_workspace_first_party_dependencies_are_exactly_pinned() -> None:
     validate_first_party_pins(resolve_workspace_registry(ROOT))
     root_project = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-    assert "liteyukibot-v7-kernel==7.0.0a15" in root_project
-    assert "liteyukibot-v7-cordis==7.0.0a15" in root_project
-    assert "liteyukibot-v7-adapter-onebot==7.0.0a15" in root_project
+    assert f"liteyukibot-v7-kernel=={BUNDLE_VERSION}" in root_project
+    assert f"liteyukibot-v7-cordis=={BUNDLE_VERSION}" in root_project
+    assert f"liteyukibot-v7-adapter-onebot=={BUNDLE_VERSION}" in root_project
     assert "liteyukibot-v7-broker" not in root_project
 
 
@@ -99,6 +100,32 @@ def test_release_identity_rejects_alpha_from_pypi_workflows() -> None:
             tag="v7.0.0a15",
             reject_alpha=True,
         )
+
+
+@pytest.mark.parametrize(
+    ("event", "tag", "prerelease"),
+    [("push", "v7.0.0a15", True), ("workflow_dispatch", "v7.0.0rc1", True), ("workflow_dispatch", "v7.0.0", False)],
+)
+def test_github_bundle_trigger_accepts_exact_tag_refs(event: str, tag: str, prerelease: bool) -> None:
+    assert validate_github_bundle_trigger(tag, event=event, ref=f"refs/tags/{tag}") is prerelease
+
+
+@pytest.mark.parametrize(
+    ("event", "tag", "ref", "reason"),
+    [
+        ("workflow_dispatch", "v7.0.0", "refs/heads/v7.0.0", "exact tag ref"),
+        ("workflow_dispatch", "v7.0.0", "refs/tags/v7.0.0rc1", "exact tag ref"),
+        ("push", "v7.0.0rc1", "refs/tags/v7.0.0rc1", "explicit RC or stable"),
+        ("push", "v7.0.0", "refs/tags/v7.0.0", "explicit RC or stable"),
+        ("workflow_dispatch", "v7.0.0a15", "refs/tags/v7.0.0a15", "explicit RC or stable"),
+        ("workflow_dispatch", "v7.0.0b2", "refs/tags/v7.0.0b2", "explicit RC or stable"),
+    ],
+)
+def test_github_bundle_trigger_rejects_branch_refs_and_other_release_routes(
+    event: str, tag: str, ref: str, reason: str
+) -> None:
+    with pytest.raises(RuntimeError, match=reason):
+        validate_github_bundle_trigger(tag, event=event, ref=ref)
 
 
 @pytest.mark.parametrize("tag", ["v6.9.0", "plugin-v0.1.0", ""])
@@ -139,7 +166,6 @@ def test_isolated_install_resolves_exactly_one_local_requirement_pattern(tmp_pat
         _requirement(str(tmp_path / "liteyukibot_v7-*.whl"))
 
 
-def test_target_version_is_an_alpha15_lockstep_identity() -> None:
+def test_target_version_is_a_lockstep_identity() -> None:
     registry = resolve_workspace_registry(ROOT)
-    assert {component.version for component in registry.components} == {"7.0.0a15"}
-    assert re.search(r'version = "7\.0\.0a15"', (ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    assert {component.version for component in registry.components} == {BUNDLE_VERSION}

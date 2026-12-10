@@ -7,27 +7,19 @@ import json
 import shlex
 import subprocess
 import tarfile
+import tomllib
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from email import policy
 from email.parser import BytesParser
-from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from typing import cast
-
-from liteyukibot.exceptions import LiteyukiError
 
 BUNDLE_MANIFEST_NAME = "artifacts.manifest.json"
 BUNDLE_LOCK_NAME = "dependencies.lock.json"
 BUNDLE_SBOM_NAME = "sbom.cdx.json"
 BUNDLE_SIGNATURE_NAME = "artifacts.manifest.sigstore.json"
-_KERNEL_DISTRIBUTION = "liteyukibot-v7"
-try:
-    BUNDLE_VERSION = version(_KERNEL_DISTRIBUTION)
-except PackageNotFoundError:
-    BUNDLE_VERSION = "0+unknown"
-BUNDLE_TAG = f"v{BUNDLE_VERSION}"
 BUNDLE_BASELINE: Mapping[str, int] = {
     "configuration": 7,
 }
@@ -37,8 +29,27 @@ BUNDLE_OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 SignatureVerifier = Callable[[Path, Path, str], None]
 
 
-class BundleError(LiteyukiError):
+class BundleError(RuntimeError):
     """Raised when a release bundle is not safe to stage offline."""
+
+
+def _checkout_version() -> str:
+    project_file = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    try:
+        with project_file.open("rb") as source:
+            project = tomllib.load(source).get("project")
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise BundleError("cannot read release identity from the trusted source checkout") from error
+    if not isinstance(project, dict) or project.get("name") != "liteyukibot-v7":
+        raise BundleError("trusted source checkout does not declare the LiteyukiBot project")
+    version = project.get("version")
+    if not isinstance(version, str) or not version:
+        raise BundleError("trusted source checkout does not declare a release version")
+    return version
+
+
+BUNDLE_VERSION = _checkout_version()
+BUNDLE_TAG = f"v{BUNDLE_VERSION}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -458,37 +469,20 @@ def _verify_signature(
         raise BundleError("Sigstore identity verification failed")
 
 
-def verify_bundle(
-    bundle: Path,
-    *,
-    tag: str = BUNDLE_TAG,
-    sigstore_command: str = "sigstore",
-    signature_verifier: SignatureVerifier | None = None,
-) -> VerifiedBundle:
-    """Verify a signed, complete, offline bundle before any profile mutation.
-
-    Args:
-        bundle: The bundle value used by the operation.
-        tag: The tag value used by the operation.
-        sigstore_command: The sigstore command value used by the operation.
-        signature_verifier: The signature verifier value used by the operation.
-
-    Returns:
-        The `VerifiedBundle` result produced by the operation.
-    """
-
-    bundle = bundle.resolve()
+def _require_expected_tag(tag: str) -> None:
     if tag != BUNDLE_TAG:
-        raise BundleError(f"current Alpha bundle tag must be {BUNDLE_TAG}")
+        raise BundleError(f"current release bundle tag must be {BUNDLE_TAG}")
+
+
+def check_artifacts(bundle: Path, *, tag: str = BUNDLE_TAG) -> VerifiedBundle:
+    """Check a local bundle's integrity and inventory without authenticating its origin."""
+    _require_expected_tag(tag)
+    bundle = bundle.resolve()
     if not bundle.is_dir():
         raise BundleError(f"bundle directory does not exist: {bundle}")
-    manifest_path = bundle / BUNDLE_MANIFEST_NAME
-    signature_path = bundle / BUNDLE_SIGNATURE_NAME
-    if not signature_path.is_file():
-        raise BundleError("bundle is missing the Sigstore manifest bundle")
-    manifest = read_canonical_json(manifest_path)
+    manifest = read_canonical_json(bundle / BUNDLE_MANIFEST_NAME)
     if manifest.get("schema_version") != 1 or manifest.get("baseline") != dict(BUNDLE_BASELINE):
-        raise BundleError("manifest schema or frozen Alpha15 baseline is invalid")
+        raise BundleError("manifest schema or configuration baseline is invalid")
     if manifest.get("release") != {"tag": tag, "version": BUNDLE_VERSION}:
         raise BundleError("manifest release tag or version is invalid")
     components = manifest.get("components")
@@ -522,14 +516,30 @@ def verify_bundle(
     _validate_records(bundle, records, enforce_disk_set=True)
     dependency_lock = _verify_dependency_lock(bundle, manifest, records)
     _verify_sbom(bundle, manifest, records)
+    return VerifiedBundle(bundle, manifest, dependency_lock, records)
+
+
+def verify_bundle(
+    bundle: Path,
+    *,
+    tag: str = BUNDLE_TAG,
+    sigstore_command: str = "sigstore",
+    signature_verifier: SignatureVerifier | None = None,
+) -> VerifiedBundle:
+    """Require the exact tag's GitHub Sigstore identity as well as artifact integrity."""
+    _require_expected_tag(tag)
+    bundle = bundle.resolve()
+    signature = bundle / BUNDLE_SIGNATURE_NAME
+    if not signature.is_file():
+        raise BundleError("bundle is missing the Sigstore manifest bundle")
     _verify_signature(
-        signature_path,
-        manifest_path,
+        signature,
+        bundle / BUNDLE_MANIFEST_NAME,
         tag,
         command=sigstore_command,
         verifier=signature_verifier,
     )
-    return VerifiedBundle(bundle, manifest, dependency_lock, records)
+    return check_artifacts(bundle, tag=tag)
 
 
 def requirements_from_lock(verified: VerifiedBundle) -> tuple[str, ...]:
@@ -568,6 +578,7 @@ __all__ = [
     "artifact_kind",
     "artifact_metadata",
     "artifact_record",
+    "check_artifacts",
     "artifact_records",
     "canonical_json",
     "read_canonical_json",

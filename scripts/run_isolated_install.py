@@ -55,7 +55,7 @@ def main() -> int:
     verifier = args.verifier.resolve()
     if not verifier.is_file():
         raise ValueError(f"verifier must be a file: {verifier}")
-    command = [uv, "run", "--no-project", "--python", "3.14"]
+    command = [uv, "run", "--no-project", "--isolated", "--python", "3.14"]
     for requirement in args.requirements:
         command.extend(("--with", _requirement(requirement)))
     verifier_args = args.verifier_args

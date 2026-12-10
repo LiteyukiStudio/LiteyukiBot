@@ -59,6 +59,15 @@ Built-in permissions, commands, resources, profile, and essentials are
 application-owned features and are not enabled by installing separate
 packages. Their settings are configured in the corresponding sections.
 
+## Moving From An Older Workspace
+
+Keep a backup of the old configuration, plugin files, and data, and initialize
+a separate schema-7 workspace. Re-enter the settings you need from the new
+template, then run `check` before starting the new instance. Changing only
+`config_version` does not migrate removed sections or historical plugins.
+Keep an older profile database separate if the application reports
+`migration_required`; startup does not migrate that database automatically.
+
 ## Cordis Plugins
 
 Alpha15 plugin management is local CLI functionality. It never exposes
@@ -69,18 +78,11 @@ adapter command. The default metadata index is:
 https://raw.githubusercontent.com/LiteyukiStudio/liteyukibot-v7-plugins/main/index.json
 ```
 
-The current interpreter is the install target, so run these commands from the
-same `uv tool` environment that will run LiteyukiBot:
+First [verify and install the bundle](development/releasing.md#verify-and-install-a-downloaded-bundle)
+for a supported platform. The plugin install target is the running Python
+interpreter, so use the same installed `liteyuki` that will run the workspace:
 
-```powershell
-# Run once from a verified Alpha15 release bundle directory.
-$release = "C:\path\to\verified\release"
-uv tool install --python 3.14 --force `
-  --with "$release\liteyukibot_v7_kernel-7.0.0a15-py3-none-any.whl" `
-  --with "$release\liteyukibot_v7_cordis-7.0.0a15-py3-none-any.whl" `
-  --with "$release\liteyukibot_v7_adapter_onebot-7.0.0a15-py3-none-any.whl" `
-  "$release\liteyukibot_v7-7.0.0a15-py3-none-any.whl"
-
+```bash
 liteyuki --workspace my-bot plugin list
 liteyuki --workspace my-bot plugin show <bundle-id>
 liteyuki --workspace my-bot plugin install <bundle-id>
@@ -122,8 +124,9 @@ access_token = "onebot-token"
 
 Loopback `ws://` endpoints are accepted for local development. Remote
 endpoints must use `wss://`. Tokens are sent as Bearer authorization headers.
-The adapter publishes only supported private/group message events and
-source-bound `message.send` actions.
+The adapter publishes supported messages, notices, and requests. See the
+[OneBot v11 profile](specs/onebot-v11-snowluma.md) for source-bound actions and
+transport behavior.
 `handler_timeout_seconds` bounds one handler call, `action_timeout_seconds`
 bounds one action guard or executor, and `shutdown_timeout_seconds` is the
 overall application shutdown deadline shared by EventBus, Cordis cleanup,

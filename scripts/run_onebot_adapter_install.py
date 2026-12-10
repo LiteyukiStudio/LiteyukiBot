@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from scripts.bundles import BUNDLE_VERSION
 from scripts.run_isolated_install import _clean_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -24,7 +25,7 @@ def main() -> int:
     uv = shutil.which("uv")
     if uv is None:
         raise RuntimeError("uv executable was not found")
-    command = [uv, "run", "--no-project", "--python", "3.14"]
+    command = [uv, "run", "--no-project", "--isolated", "--python", "3.14"]
     for distribution in (
         "liteyukibot_v7_kernel",
         "liteyukibot_v7_adapter_onebot",
@@ -35,7 +36,7 @@ def main() -> int:
             "python",
             str(ROOT / "scripts" / "verify_onebot_adapter_install.py"),
             "--expected-version",
-            "7.0.0a15",
+            BUNDLE_VERSION,
         )
     )
     with tempfile.TemporaryDirectory() as directory:
