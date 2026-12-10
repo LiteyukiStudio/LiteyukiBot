@@ -1,8 +1,7 @@
 # v7 Release Bundle Procedure
 
-Alpha15 is a signed GitHub Release bundle. It is not uploaded to PyPI. The
-release identity is `v7.0.0a15`, and the bundle contains exactly these four
-lockstep distributions:
+A signed GitHub release bundle contains these four lockstep distributions.
+Building or publishing the bundle does not upload anything to PyPI:
 
 | Component | Distribution | Source |
 | --- | --- | --- |

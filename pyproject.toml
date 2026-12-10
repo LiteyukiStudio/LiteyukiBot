@@ -1,6 +1,6 @@
 [project]
 name = "liteyukibot-v7"
-version = "7.0.0a15"
+version = "7.0.0rc1"
 description = "LiteyukiBot v7 CLI and application composition package."
 readme = "README.md"
 requires-python = ">=3.14"
@@ -10,9 +10,9 @@ authors = [
     { name = "LiteyukiStudio" },
 ]
 dependencies = [
-    "liteyukibot-v7-kernel==7.0.0a15",
-    "liteyukibot-v7-cordis==7.0.0a15",
-    "liteyukibot-v7-adapter-onebot==7.0.0a15",
+    "liteyukibot-v7-kernel==7.0.0rc1",
+    "liteyukibot-v7-cordis==7.0.0rc1",
+    "liteyukibot-v7-adapter-onebot==7.0.0rc1",
     "pydantic>=2.13,<3",
     "PyYAML>=6,<7",
     "tomli-w>=1.2,<2",

@@ -1,6 +1,6 @@
 # Configuration Schema 7
 
-Alpha15 accepts only `config_version = 7`. The loader rejects the removed
+LiteyukiBot v7.0 accepts only `config_version = 7`. The loader rejects the removed
 Broker, daemon, HTTP, WebUI, runtime, agent, development, and vault sections.
 Generate a new file with:
 
@@ -70,7 +70,7 @@ Keep an older profile database separate if the application reports
 
 ## Cordis Plugins
 
-Alpha15 plugin management is local CLI functionality. It never exposes
+Plugin management is local CLI functionality. It never exposes
 installation, activation, or plugin configuration through OneBot or any
 adapter command. The default metadata index is:
 
@@ -94,7 +94,7 @@ liteyuki --workspace my-bot plugin enable <bundle-id>
 liteyuki --workspace my-bot plugin remove <bundle-id>
 ```
 
-`plugin install` downloads the selected Alpha15 Cordis wheel after checking
+`plugin install` downloads the selected Cordis wheel after checking
 its declared size and SHA-256, then invokes `uv pip install --python` against
 the running interpreter. Installation activates the bundle by default;
 `--no-enable` leaves it installed but inactive. Activation state is written
@@ -104,14 +104,13 @@ to `[cordis].enabled` and local provenance is stored in
 restores it when the plugin is enabled again. Edit plugin-owned configuration
 in the workspace TOML; adapters do not provide a configuration channel.
 
-The public index currently contains no Alpha15-compatible bundle. Existing
-packages using the historical `liteyukibot.plugins` entry-point group are not
+Packages using the historical `liteyukibot.plugins` entry-point group are not
 compatible with the current `liteyukibot.cordis_plugins` contract and must not
 be installed through this command.
 
 ## OneBot v11
 
-Install the Alpha15 adapter with the root application, then add one or more
+Install the OneBot adapter with the root application, then add one or more
 accounts. An account selects the SnowLuma implementation explicitly:
 
 ```toml

@@ -16,11 +16,9 @@
 
 LiteyukiBot v7 is a CPython 3.14 application built around a small,
 protocol-neutral kernel. The root distribution owns configuration, the CLI,
-application composition, native lifecycle, logging, and the built-in Cordis
-features. The Alpha15 source identity is `7.0.0a15`; it is a signed GitHub
-release bundle and is not a PyPI release.
+application composition, lifecycle, logging, and the built-in Cordis features.
 
-Alpha15 intentionally ships four lockstep distributions:
+Version 7.0 ships four distributions at the same version:
 
 | Distribution | Responsibility |
 | --- | --- |
@@ -31,14 +29,13 @@ Alpha15 intentionally ships four lockstep distributions:
 
 Permissions, commands, resources, profile, and essentials are built-in root
 features. Satori, NoneBot, the generic runtime bridge, standalone Broker,
-WebUI, Agent, LYF, and native IPC packages are not Alpha15 distributions.
+WebUI, Agent, LYF, and native IPC packages are not part of the v7.0 workspace.
 Historical bridge snapshots remain under `extras/legacy-bridges` only.
 
 ## Run From A Checkout
 
-Requirements: CPython 3.14 or later and [uv][uv-link]. Alpha15 is distributed
-as a signed GitHub Release bundle, not through PyPI. Use the release procedure
-for a verified bundle installation.
+Use CPython 3.14 and [uv][uv-link]. For a release install, follow the
+[bundle verification and installation guide](docs/development/releasing.md#verify-and-install-a-downloaded-bundle).
 
 ```bash
 uv sync --locked --all-packages
@@ -59,27 +56,17 @@ uv run liteyuki run
 See the [CLI guide](docs/cli.md) for nickname selection, source smoke
 validation, and the complete command syntax.
 
-For a release install, download and verify the signed bundle, then use the
-staged wheels and dependency closure described in
-[`docs/development/releasing.md`](docs/development/releasing.md).
-
-The resulting user-facing install is a normal `uv tool install` using the
-four verified Alpha15 wheels; the exact command is documented in
-[`docs/configuration.md`](docs/configuration.md). The current Alpha15 root is
-not the older PyPI `liteyukibot` project.
-
 The generated `liteyuki.toml` is configuration schema 7. Built-in features
 are enabled by the application; configure their sections directly. OneBot is
 enabled by adding accounts under `[onebot.v11.accounts]`. See
 [configuration operations](docs/configuration.md).
 
-Alpha15 Cordis plugins are managed locally by the installed CLI. Use
+Cordis plugins are managed locally by the installed CLI. Use
 `liteyuki --workspace my-bot plugin list` to inspect the default index and
 `plugin install`, `plugin enable`, `plugin disable`, and `plugin remove` for
 the lifecycle. The manager installs verified wheels into the current Python
-interpreter and does not add plugin operations to OneBot adapters. The public
-index currently has no Alpha15-compatible entries; packages from the older
-`liteyukibot.plugins` entry-point group are not interchangeable with Alpha15.
+interpreter and does not add plugin operations to OneBot adapters. Plugins
+using the older `liteyukibot.plugins` entry-point group are not compatible.
 
 ## OneBot And SnowLuma
 
@@ -102,7 +89,7 @@ Report reproducible defects with installed versions, operating system, Python
 version, and the smallest reproducer. Do not include credentials or message
 payloads in public reports.
 
-[Liteyuki7]: https://img.shields.io/badge/LiteyukiBot-7.0.0a15-blue?style=for-the-badge
+[Liteyuki7]: https://img.shields.io/badge/LiteyukiBot-v7.0-blue?style=for-the-badge
 [Python3.14]: https://img.shields.io/badge/Python-3.14+-blue?style=for-the-badge
 [Usage]: https://img.shields.io/badge/Usage-CLI-blue?style=for-the-badge
 [Repo]: https://img.shields.io/badge/Distribution-GitHub%20Release-blue?style=for-the-badge

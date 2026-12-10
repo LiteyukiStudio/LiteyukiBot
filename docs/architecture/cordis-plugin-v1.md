@@ -1,6 +1,6 @@
 # Cordis Plugin v1
 
-Cordis is the only Alpha15 extension system. It is a trusted in-process Python
+Cordis is the only v7.0 extension system. It is a trusted in-process Python
 composition layer over the kernel EventBus and ActionService.
 
 ## Public Surface
@@ -59,4 +59,4 @@ plugin code.
 
 There is no separate Cordis host entry point, native delegation, manifest
 layer, scheduler, middleware, parallel fanout, runtime API or hot reload in
-Alpha15.
+v7.0.

@@ -1,4 +1,4 @@
-"""Fixed Alpha15 built-in feature chain."""
+"""Fixed built-in feature chain."""
 
 from __future__ import annotations
 

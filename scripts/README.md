@@ -1,7 +1,7 @@
 # Release And Verification Scripts
 
 Scripts here are deterministic command-line checks, not runtime imports. The
-Alpha15 release graph is defined in `release_registry.py` and contains only
+release graph is defined in `release_registry.py` and contains only
 the four lockstep distributions.
 
 - run_source_smoke.py exercises the editable source checkout through uv using a
@@ -13,10 +13,9 @@ the four lockstep distributions.
   `run_onebot_adapter_install.py` exercise isolated package installations.
 - `verify_published_install.py` verifies the root wheel and its three internal
   dependencies without importing the checkout.
-- `run_tool_install_smoke.py` checks the installed `liteyuki` CLI path.
-- `run_tool_install_smoke.py --plugin-index INDEX --plugin-id ID` additionally
-  checks indexed plugin installation, local configuration, enable/disable, and
-  removal inside a fresh `uv tool` environment.
+- `run_tool_install_smoke.py` checks the installed CLI and a real local Cordis
+  wheel's lifecycle. `--plugin-index INDEX --plugin-id ID` checks an indexed
+  release instead of the local fixture.
 - `generate_supply_chain.py` produces release supply-chain metadata.
 
 The source smoke is the normal development path; the wheel and tool checks

@@ -1,7 +1,6 @@
-# Alpha15 Packages
+# v7 Packages
 
-The Alpha15 workspace publishes exactly four lockstep distributions, all at
-`7.0.0a15`:
+The v7 workspace builds exactly four lockstep distributions:
 
 - `packages/kernel` publishes `liteyukibot-v7-kernel` and owns protocol-neutral
   JSON-safe events, actions, services, lifecycle, and status contracts.
@@ -13,7 +12,7 @@ The Alpha15 workspace publishes exactly four lockstep distributions, all at
   application composition, and built-in features.
 
 Every package has its own metadata, tests, license files, and README. Package
-dependencies must use exact `7.0.0a15` pins for other workspace distributions.
+dependencies must pin other workspace distributions to the exact root version.
 The workspace does not publish the retired Broker, generic runtime, Satori,
 NoneBot, WebUI, Agent, LYF, or native IPC packages.
 

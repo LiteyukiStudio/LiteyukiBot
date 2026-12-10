@@ -1,5 +1,22 @@
 # Changelog
 
+## 7.0.0 - Unreleased
+
+- Keep the v7 runtime focused on the CLI, protocol-neutral kernel, trusted
+  Cordis plugins, and OneBot v11 (SnowLuma). The four distributions share a
+  version and the standard commands and profile feature remain built in.
+- Support source-bound OneBot message, notice, request, and action handling.
+  Release checks exercise an installed bot sending a group reply, reconnecting
+  as the same account, and stopping cleanly.
+- Install Cordis plugins from indexed, hash-checked wheels without replacing
+  the installed LiteyukiBot packages. Plugins can be maintained separately
+  from the host without changing how they are loaded.
+- Verify signed release bundles before installing any of their packages.
+  The release checks install the bundled wheels without network or cache.
+- For older releases, start with a fresh configuration schema 7 workspace.
+  Historical plugin runtimes and automatic migration of old workspaces are
+  not part of this release. See [configuration](docs/configuration.md).
+
 ## 7.0.0a15 - 2026-08-28
 
 - reduced the active workspace to the root application, kernel, Cordis, and

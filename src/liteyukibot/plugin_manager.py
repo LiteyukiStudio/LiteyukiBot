@@ -1,4 +1,4 @@
-"""CLI-managed installation of trusted Alpha15 Cordis plugins."""
+"""CLI-managed installation of trusted Cordis plugins."""
 
 from __future__ import annotations
 
@@ -398,7 +398,7 @@ class PluginIndex:
             raise PluginManagerError("plugin index must contain exactly schema and bundles")
         if schema == 1:
             if raw["bundles"]:
-                raise PluginManagerError("schema-1 plugin indexes cannot be installed by Alpha15")
+                raise PluginManagerError("installing plugins requires a schema-2 index")
             return cls(1, ())
         bundles = tuple(
             PluginBundle.from_document(item, position, allow_local=allow_local)
@@ -600,13 +600,13 @@ class PluginManager:
                 project_id = bundle.project_id
                 if project_id is None:
                     raise PluginManagerError(
-                        f"plugin bundle {bundle.id!r} has no project_id; it cannot be installed by Alpha15"
+                        f"plugin bundle {bundle.id!r} has no project_id and cannot be installed"
                     )
                 if not facet.wheels:
                     raise PluginManagerError(f"plugin bundle {bundle.id!r} has no Python wheel")
                 if facet.artifacts:
                     raise PluginManagerError(
-                        f"plugin bundle {bundle.id!r} declares non-wheel artifacts, which Alpha15 cannot install"
+                        f"plugin bundle {bundle.id!r} declares non-wheel artifacts, which cannot be installed"
                     )
                 if not _is_ready(bundle, facet):
                     wheel = _select_wheel(facet.wheels)
