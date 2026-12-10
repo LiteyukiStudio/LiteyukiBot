@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from liteyukibot_kernel import ActorRef, ConversationRef, EventEnvelope
+from liteyukibot_adapter_onebot import normalize_event
+from liteyukibot_kernel import ActionEnvelope, ActionResult, ActorRef, ConversationRef, EventEnvelope, SendMessage
 
 from liteyukibot import LiteyukiApp
 from liteyukibot import cli as cli_module
@@ -52,6 +53,64 @@ async def test_default_workspace_starts_all_required_features(tmp_path: Path) ->
         "resources": "stopped",
     }
     assert app.services.get(RESOURCE_SERVICE) is None
+
+
+@pytest.mark.asyncio
+async def test_group_profile_commands_change_the_language_of_help(tmp_path: Path) -> None:
+    config = ConfigWorkspace(tmp_path).initialize(locale="en-US")
+    sent: list[ActionEnvelope] = []
+
+    async def send(source: EventEnvelope | None, action: ActionEnvelope) -> ActionResult:
+        assert source is not None
+        assert source.id == action.event_id
+        sent.append(action)
+        return ActionResult(action_id=action.action_id, success=True)
+
+    app = LiteyukiApp(load_settings(config, environ={}), resource_workspace=tmp_path, action_backend=send)
+
+    async def command(text: str) -> str:
+        message_id = len(sent) + 1
+        event = normalize_event(
+            {
+                "post_type": "message",
+                "message_type": "group",
+                "message_id": message_id,
+                "user_id": 1001,
+                "group_id": 1002,
+                "message": text,
+                "time": 1_700_000_000,
+            },
+            self_id="42",
+            runtime_id="qq-main",
+        )
+        assert event is not None
+        result = await app.publish(event)
+        assert result.status == "processed"
+        assert not result.failures
+        assert len(sent) == message_id
+        reply = sent[-1]
+        assert (reply.runtime_id, reply.bot_id, reply.event_id) == ("qq-main", "42", event.id)
+        assert isinstance(reply.action, SendMessage)
+        assert reply.action.conversation == ConversationRef(id="1002", type="group")
+        (outcome,) = result.action_results
+        assert outcome.success
+        return reply.action.message.plain_text
+
+    await app.start()
+    try:
+        assert "language: zh-CN" in await command("/profile")
+        assert await command("/profile set language en") == "Resource updated"
+        assert "language: en" in await command("/profile")
+        help_text = await command("/help")
+        assert help_text.startswith("Available commands:")
+        assert "/help" in help_text
+        assert "/profile" in help_text
+        assert "/status" not in help_text
+        assert await command("/profile delete language") == "Resource field reset"
+        assert "language: zh-CN" in await command("/profile")
+        assert (await command("/help")).startswith("可用命令：")
+    finally:
+        await app.stop()
 
 
 @pytest.mark.asyncio
