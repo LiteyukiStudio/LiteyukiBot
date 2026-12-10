@@ -35,7 +35,7 @@ def verify_installation(state: str, host_version: str) -> None:
         installed = metadata.version("example-echo-plugin")
     except metadata.PackageNotFoundError:
         installed = None
-    assert installed == (None if state == "absent" else "1.0.0")
+    assert installed == (None if state == "absent" else "1.0.0"), (state, installed, sys.executable)
 
 
 async def probe(workspace: Path, settings: AppSettings, *, enabled: bool) -> None:

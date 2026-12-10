@@ -56,11 +56,20 @@ def _run(
     return result
 
 
+def _launcher(environment: dict[str, str]) -> str:
+    # Windows subprocess executable lookup need not use the child's PATH.
+    name = "liteyuki.exe" if os.name == "nt" else "liteyuki"
+    launcher = Path(environment["UV_TOOL_BIN_DIR"]) / name
+    if not launcher.is_file():
+        raise RuntimeError(f"isolated uv tool installation did not create {launcher}")
+    return str(launcher)
+
+
 def _run_liteyuki(
     arguments: list[str], *, workspace: Path, cwd: Path, environment: dict[str, str], expect: int = 0
 ) -> subprocess.CompletedProcess[str]:
     return _run(
-        ["liteyuki", "--workspace", str(workspace), *arguments],
+        [_launcher(environment), "--workspace", str(workspace), *arguments],
         cwd=cwd,
         environment=environment,
         expect=expect,
@@ -174,9 +183,6 @@ def main(argv: list[str] | None = None) -> int:
         environment = _clean_environment(os.environ)
         environment["UV_TOOL_DIR"] = str(tool_directory)
         environment["UV_TOOL_BIN_DIR"] = str(root / "bin")
-        bin_directory = Path(_run([uv, "tool", "dir", "--bin"], cwd=root, environment=environment).stdout.strip())
-        environment["PATH"] = os.pathsep.join((str(bin_directory), environment.get("PATH", "")))
-
         _run(
             [
                 uv,
@@ -196,14 +202,10 @@ def main(argv: list[str] | None = None) -> int:
             cwd=root,
             environment=environment,
         )
-        version = _run(["liteyuki", "version"], cwd=root, environment=environment).stdout.strip()
+        version = _run([_launcher(environment), "version"], cwd=root, environment=environment).stdout.strip()
         if version != BUNDLE_VERSION:
             raise RuntimeError(f"installed liteyuki CLI reported {version!r}; expected {BUNDLE_VERSION!r}")
-        _run(
-            ["liteyuki", "--workspace", str(workspace), "init", "--locale", "en-US"],
-            cwd=root,
-            environment=environment,
-        )
+        _run_liteyuki(["init", "--locale", "en-US"], workspace=workspace, cwd=root, environment=environment)
         _run_liteyuki(["check"], workspace=workspace, cwd=root, environment=environment)
         if args.plugin_index:
             _run_liteyuki(
